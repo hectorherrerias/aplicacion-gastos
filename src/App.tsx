@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ThemeProvider } from './context/ThemeContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { ExpenseProvider } from './context/ExpenseContext';
+import { ExpenseProvider, useExpenseContext } from './context/ExpenseContext';
 import { ToastProvider } from './components/ui/Toast';
 import { Header } from './components/layout/Header';
 import { KpiCards } from './components/kpi/KpiCards';
@@ -12,7 +12,20 @@ import { BudgetModal } from './components/modals/BudgetModal';
 import { RecurringModal } from './components/modals/RecurringModal';
 import { LoginPage } from './components/auth/LoginPage';
 import type { Expense, TransactionType } from './types/expense';
+import { Navegacion, VISTAS, type Vista } from './components/finanzas/Navegacion';
+import { Inicio } from './components/finanzas/Inicio';
+import { Ingresos, IngresoModal } from './components/finanzas/Ingresos';
+import { Cuentas } from './components/finanzas/Cuentas';
+import { Importar } from './components/finanzas/Importar';
+import { Preguntar } from './components/finanzas/Preguntar';
 import './App.css';
+import './components/finanzas/finanzas.css';
+
+// La sección abierta va en la dirección (#ingresos…) para que recargar o volver atrás no te saque de ella
+const vistaDeUrl = (): Vista => {
+  const h = window.location.hash.replace('#', '') as Vista;
+  return VISTAS.includes(h) ? h : 'inicio';
+};
 
 const MainDashboard: React.FC = () => {
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -20,6 +33,26 @@ const MainDashboard: React.FC = () => {
   const [isRecurringModalOpen, setIsRecurringModalOpen] = useState(false);
   const [expenseToEdit, setExpenseToEdit] = useState<Expense | null>(null);
   const [modalDefaultType, setModalDefaultType] = useState<TransactionType>('expense');
+  const [vista, setVista] = useState<Vista>(vistaDeUrl);
+  const [version, setVersion] = useState(0);
+  const [nuevoIngreso, setNuevoIngreso] = useState(false);
+  const { reloadData } = useExpenseContext();
+
+  useEffect(() => {
+    const alCambiar = () => setVista(vistaDeUrl());
+    window.addEventListener('hashchange', alCambiar);
+    return () => window.removeEventListener('hashchange', alCambiar);
+  }, []);
+  const irA = (v: Vista) => {
+    if (v !== vista) window.location.hash = v;
+    setVista(v);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  // Tras importar o borrar una cuenta cambian también los gastos: se recarga todo
+  const huboCambios = () => {
+    setVersion((n) => n + 1);
+    void reloadData();
+  };
 
   const handleOpenAdd = (type: TransactionType = 'expense') => {
     setExpenseToEdit(null);
@@ -47,25 +80,39 @@ const MainDashboard: React.FC = () => {
         onOpenRecurringModal={() => setIsRecurringModalOpen(true)}
       />
 
+      <Navegacion vista={vista} onCambiar={irA} />
+
       {/* Main Content Area */}
       <main className="main-content">
-        {/* 1. KPI Summary Cards */}
-        <section aria-label="Resumen de métricas y KPIs">
-          <KpiCards onOpenBudgetModal={() => setIsBudgetModalOpen(true)} />
-        </section>
+        {vista === 'inicio' && (
+          <Inicio version={version} onNuevoGasto={() => handleOpenAdd('expense')} onNuevoIngreso={() => setNuevoIngreso(true)} irA={irA} />
+        )}
+        {vista === 'ingresos' && <Ingresos version={version} onCambio={huboCambios} />}
+        {vista === 'cuentas' && <Cuentas version={version} onCambio={huboCambios} />}
+        {vista === 'importar' && <Importar version={version} onCambio={huboCambios} irA={irA} />}
+        {vista === 'preguntar' && <Preguntar />}
 
-        {/* 2. Visual Analytics & Charts */}
-        <section aria-label="Visualización gráfica de gastos">
-          <ChartsSection />
-        </section>
+        {vista === 'gastos' && (
+          <>
+            {/* 1. KPI Summary Cards */}
+            <section aria-label="Resumen de métricas y KPIs">
+              <KpiCards onOpenBudgetModal={() => setIsBudgetModalOpen(true)} />
+            </section>
 
-        {/* 3. Transaction History Table */}
-        <section aria-label="Historial de movimientos y transacciones">
-          <TransactionHistory
-            onEditExpense={handleEditExpense}
-            onOpenAddModal={() => handleOpenAdd('expense')}
-          />
-        </section>
+            {/* 2. Visual Analytics & Charts */}
+            <section aria-label="Visualización gráfica de gastos">
+              <ChartsSection />
+            </section>
+
+            {/* 3. Transaction History Table */}
+            <section aria-label="Historial de movimientos y transacciones">
+              <TransactionHistory
+                onEditExpense={handleEditExpense}
+                onOpenAddModal={() => handleOpenAdd('expense')}
+              />
+            </section>
+          </>
+        )}
       </main>
 
       {/* Mobile Floating Action Button (FAB) */}
@@ -100,6 +147,8 @@ const MainDashboard: React.FC = () => {
         isOpen={isRecurringModalOpen}
         onClose={() => setIsRecurringModalOpen(false)}
       />
+
+      {nuevoIngreso && <IngresoModal onCerrar={() => setNuevoIngreso(false)} onGuardado={() => setVersion((n) => n + 1)} />}
     </div>
   );
 };

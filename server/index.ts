@@ -13,6 +13,7 @@ import { startBackupSchedule } from './backup';
 import { recurringRouter } from './routes/recurring';
 import { startRecurringSchedule } from './recurring';
 import { internalRouter } from './routes/internal';
+import { finanzasRouter } from './routes/finanzas';
 
 // 1. Initialize SQLite Database
 initDatabase();
@@ -50,6 +51,7 @@ app.use('/api/expenses', expensesRouter);
 app.use('/api/settings', settingsRouter);
 app.use('/api/recurring', recurringRouter);
 app.use('/api/internal', internalRouter);
+app.use('/api/finanzas', finanzasRouter);
 
 // Health check endpoint (also verifies the database answers)
 app.get('/api/health', (_req: Request, res: Response) => {

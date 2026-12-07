@@ -30,6 +30,8 @@ export interface Expense {
   paymentMethod?: PaymentMethod;
   type?: TransactionType; // 'expense' (default) | 'refund'
   createdAt: number;
+  accountId?: string | null; // cuenta del banco (opcional)
+  importHash?: string | null; // si vino de un extracto importado
 }
 
 // Monthly fixed expense (rent, subscriptions): the server books it automatically each month

@@ -17,6 +17,7 @@ import type { CategoryId, Expense, PaymentMethod, TransactionType } from '../../
 import { formatDateForInput } from '../../utils/formatters';
 import { CategoryIcon } from '../ui/CategoryIcon';
 import { useToast } from '../ui/Toast';
+import { finanzasApi, type Cuenta } from '../../services/finanzas';
 
 interface ExpenseFormModalProps {
   isOpen: boolean;
@@ -40,7 +41,15 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
   const [categoryId, setCategoryId] = useState<CategoryId>('alimentacion');
   const [description, setDescription] = useState<string>('');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('tarjeta');
+  const [accountId, setAccountId] = useState<string>('');
+  const [cuentas, setCuentas] = useState<Cuenta[]>([]);
   const [errorMsg, setErrorMsg] = useState<string>('');
+
+  // Cuentas para elegir de dónde sale el dinero (opcional)
+  useEffect(() => {
+    if (!isOpen) return;
+    finanzasApi.cuentas().then((c) => setCuentas(c.filter((x) => !x.archived))).catch(() => setCuentas([]));
+  }, [isOpen]);
 
   // Dynamic suggestions depending on type
   const expenseDescriptions = [
@@ -71,6 +80,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
       setCategoryId(expenseToEdit.categoryId);
       setDescription(expenseToEdit.description);
       setPaymentMethod(expenseToEdit.paymentMethod || 'tarjeta');
+      setAccountId(expenseToEdit.accountId || '');
       setErrorMsg('');
     } else {
       setType(defaultType);
@@ -79,6 +89,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
       setCategoryId(defaultType === 'refund' ? 'otros' : 'alimentacion');
       setDescription('');
       setPaymentMethod('tarjeta');
+      setAccountId('');
       setErrorMsg('');
     }
   }, [expenseToEdit, isOpen, defaultType]);
@@ -116,6 +127,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
         description: description.trim(),
         paymentMethod,
         type,
+        accountId: accountId || null,
       });
 
       showToast({
@@ -131,6 +143,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
         description: description.trim(),
         paymentMethod,
         type,
+        accountId: accountId || null,
       });
 
       // Celebration micro-interaction
@@ -438,6 +451,21 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
                 </select>
               </div>
             </div>
+
+            {cuentas.length > 0 && (
+              <div className="form-group">
+                <label className="form-label">Cuenta</label>
+                <div className="input-with-icon">
+                  <CreditCard size={17} className="field-icon" />
+                  <select value={accountId} onChange={(e) => setAccountId(e.target.value)} className="form-text-input select-styled">
+                    <option value="">Sin cuenta</option>
+                    {cuentas.map((c) => (
+                      <option key={c.id} value={c.id}>{c.name}{c.bank ? ` · ${c.bank}` : ''}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Form Actions */}

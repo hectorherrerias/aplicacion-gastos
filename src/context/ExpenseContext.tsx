@@ -183,6 +183,7 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
         description: expense.description,
         paymentMethod: expense.paymentMethod,
         type: expense.type || 'expense',
+        accountId: expense.accountId || null,
       });
       setExpenses((prev) => [expense, ...prev]);
     } catch (error) {

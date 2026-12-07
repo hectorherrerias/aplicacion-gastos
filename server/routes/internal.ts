@@ -61,7 +61,7 @@ internalRouter.get('/monthly', (req: Request, res: Response) => {
 // Si no llega categoría, se deduce de los gastos anteriores con palabras parecidas y, si no hay, por palabras clave.
 // Solo se pueden borrar (deshacer) los apuntados por esta vía en las últimas 24 horas.
 
-const CATEGORIAS = ['vivienda', 'alimentacion', 'transporte', 'ocio', 'salud', 'educacion', 'otros'];
+export const CATEGORIAS = ['vivienda', 'alimentacion', 'transporte', 'ocio', 'salud', 'educacion', 'otros'];
 const METODOS = ['tarjeta', 'efectivo', 'bizum', 'transferencia', 'otro'];
 const CLAVES: [RegExp, string][] = [
   [/\b(alquiler|luz|agua|gas|internet|fibra|comunidad|hipoteca|ikea|mueble|casa|piso|limpieza)\b/, 'vivienda'],
@@ -71,9 +71,9 @@ const CLAVES: [RegExp, string][] = [
   [/\b(cine|concierto|entradas?|netflix|spotify|hbo|disney|prime|juego\w*|ps5|steam|copas|fiesta|escapada|viaje|hotel|gimnasio|gym|padel|futbol|partido)\b/, 'ocio'],
   [/\b(super\w*|mercadona|carrefour|lidl|dia|alcampo|aldi|compra|comida|cena|desayuno|almuerzo|merienda|cafe|restaurante|bar|kfc|mcdonalds|burger|pizza|kebab|sushi|glovo|just eat|uber eats|pan|fruta)\b/, 'alimentacion'],
 ];
-const plano = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+export const plano = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const VACIAS = new Set(['con', 'para', 'por', 'del', 'los', 'las', 'una', 'uno', 'que', 'mas', 'muy']);
-const palabras = (s: string) => plano(s).split(/[^a-z0-9ñ]+/).filter((w) => w.length >= 3 && !VACIAS.has(w));
+export const palabras = (s: string) => plano(s).split(/[^a-z0-9ñ]+/).filter((w) => w.length >= 3 && !VACIAS.has(w));
 
 function usuario(req: Request, res: Response): string | null {
   if (!tokenOk(req)) {
@@ -88,7 +88,7 @@ function usuario(req: Request, res: Response): string | null {
   return user.id;
 }
 
-function deducirCategoria(userId: string, descripcion: string): { categoria: string; como: string } {
+export function deducirCategoria(userId: string, descripcion: string): { categoria: string; como: string } {
   const mias = palabras(descripcion);
   if (mias.length) {
     const previos = db

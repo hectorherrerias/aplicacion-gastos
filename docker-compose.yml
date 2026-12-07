@@ -18,11 +18,22 @@ services:
       - DATA_DIR=/app/data
       - DATABASE_FILE=/app/data/database.sqlite
       - TZ=${TZ:-Europe/Madrid}
+      # IA local para «Preguntar» (Ollama en el mismo mini PC; los datos no salen de casa)
+      - OLLAMA_URL=http://ollama:11434
     volumes:
       # Persistent SQLite storage + daily backups (./data/backups)
       - ./data:/app/data
+    networks:
+      - default
+      - jarvis
     logging:
       driver: json-file
       options:
         max-size: "10m"
         max-file: "3"
+
+networks:
+  # Red de Ollama (jarvis-stack): solo para llegar a la IA local
+  jarvis:
+    external: true
+    name: jarvis-stack_default

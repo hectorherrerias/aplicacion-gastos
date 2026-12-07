@@ -99,6 +99,47 @@ export const initDatabase = () => {
     CREATE INDEX IF NOT EXISTS idx_recurring_user ON recurring(user_id);
   `);
 
+  // 5. Punto central de finanzas: cuentas, ingresos y movimientos importados de extractos del banco.
+  //    Solo se AÑADEN tablas y columnas: nada de lo que ya existía cambia, y el bot y Mi Cartera siguen igual
+  //    (ellos solo leen la tabla expenses, y los ingresos van en su propia tabla).
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS accounts (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      kind TEXT NOT NULL DEFAULT 'banco',
+      bank TEXT DEFAULT '',
+      color TEXT DEFAULT '#059669',
+      balance_ref REAL,
+      balance_date TEXT,
+      archived INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_accounts_user ON accounts(user_id);
+
+    CREATE TABLE IF NOT EXISTS incomes (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      amount REAL NOT NULL,
+      date TEXT NOT NULL,
+      category_id TEXT NOT NULL DEFAULT 'otros',
+      description TEXT NOT NULL,
+      account_id TEXT,
+      import_hash TEXT,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_incomes_user_date ON incomes(user_id, date);
+    CREATE INDEX IF NOT EXISTS idx_incomes_hash ON incomes(import_hash);
+  `);
+  try {
+    const cols = (db.prepare("PRAGMA table_info('expenses')").all() as Array<{ name: string }>).map((c) => c.name);
+    if (!cols.includes('account_id')) db.exec('ALTER TABLE expenses ADD COLUMN account_id TEXT;');
+    if (!cols.includes('import_hash')) db.exec('ALTER TABLE expenses ADD COLUMN import_hash TEXT;');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_expenses_hash ON expenses(import_hash);');
+  } catch (err) {
+    console.error('[Database Migration Error]', err);
+  }
+
   // Seed default administrator if users table is empty
   const userCount = db.prepare('SELECT COUNT(*) as count FROM users').get() as { count: number };
   if (userCount.count === 0) {

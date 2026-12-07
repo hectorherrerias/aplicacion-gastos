@@ -18,7 +18,16 @@ interface ExpenseRow {
   payment_method: string;
   type?: string;
   created_at: number;
+  account_id?: string | null;
+  import_hash?: string | null;
 }
+
+// La cuenta tiene que ser del mismo usuario; si no, se guarda sin cuenta
+const accountFor = (userId: string, id: unknown): string | null => {
+  if (!id || typeof id !== 'string') return null;
+  const r = db.prepare('SELECT id FROM accounts WHERE id = ? AND user_id = ?').get(id, userId) as { id: string } | undefined;
+  return r ? r.id : null;
+};
 
 const MAX_DESCRIPTION = 500;
 
@@ -38,6 +47,8 @@ const mapRowToExpense =(row: ExpenseRow) => ({
   paymentMethod: row.payment_method,
   type: (row.type === 'refund' ? 'refund' : 'expense') as 'expense' | 'refund',
   createdAt: row.created_at,
+  accountId: row.account_id || null,
+  importHash: row.import_hash || null,
 });
 
 // GET /api/expenses - List only the logged-in user's expenses & refunds
@@ -70,7 +81,7 @@ expensesRouter.post('/', (req: AuthenticatedRequest, res: Response): void => {
       return;
     }
 
-    const { amount, date, categoryId, description, paymentMethod, type } = req.body;
+    const { amount, date, categoryId, description, paymentMethod, type, accountId } = req.body;
 
     const parsedAmount = Math.round(Number(amount) * 100) / 100;
     if (isNaN(parsedAmount) || parsedAmount <= 0) {
@@ -97,11 +108,12 @@ expensesRouter.post('/', (req: AuthenticatedRequest, res: Response): void => {
     const createdAt = Date.now();
     const method = paymentMethod || 'tarjeta';
     const movementType = type === 'refund' ? 'refund' : 'expense';
+    const account = accountFor(userId, accountId);
 
     db.prepare(`
-      INSERT INTO expenses (id, user_id, amount, date, category_id, description, payment_method, type, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(id, userId, parsedAmount, date, categoryId, description.trim(), method, movementType, createdAt);
+      INSERT INTO expenses (id, user_id, amount, date, category_id, description, payment_method, type, created_at, account_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, userId, parsedAmount, date, categoryId, description.trim(), method, movementType, createdAt, account);
 
     const createdExpense = {
       id,
@@ -112,6 +124,8 @@ expensesRouter.post('/', (req: AuthenticatedRequest, res: Response): void => {
       paymentMethod: method,
       type: movementType as 'expense' | 'refund',
       createdAt,
+      accountId: account,
+      importHash: null,
     };
 
     res.status(201).json({ expense: createdExpense });
@@ -131,7 +145,7 @@ expensesRouter.put('/:id', (req: AuthenticatedRequest, res: Response): void => {
     }
 
     const { id } = req.params;
-    const { amount, date, categoryId, description, paymentMethod, type } = req.body;
+    const { amount, date, categoryId, description, paymentMethod, type, accountId } = req.body;
 
     const existing = db
       .prepare('SELECT * FROM expenses WHERE id = ? AND user_id = ?')
@@ -163,12 +177,13 @@ expensesRouter.put('/:id', (req: AuthenticatedRequest, res: Response): void => {
     const newDesc = description !== undefined ? description.trim() : existing.description;
     const newMethod = paymentMethod || existing.payment_method;
     const newType = type !== undefined ? (type === 'refund' ? 'refund' : 'expense') : (existing.type || 'expense');
+    const newAccount = accountId !== undefined ? accountFor(userId, accountId) : existing.account_id || null;
 
     db.prepare(`
       UPDATE expenses
-      SET amount = ?, date = ?, category_id = ?, description = ?, payment_method = ?, type = ?
+      SET amount = ?, date = ?, category_id = ?, description = ?, payment_method = ?, type = ?, account_id = ?
       WHERE id = ? AND user_id = ?
-    `).run(parsedAmount, newDate, newCategory, newDesc, newMethod, newType, id, userId);
+    `).run(parsedAmount, newDate, newCategory, newDesc, newMethod, newType, newAccount, id, userId);
 
     const updated = {
       id,
@@ -179,6 +194,8 @@ expensesRouter.put('/:id', (req: AuthenticatedRequest, res: Response): void => {
       paymentMethod: newMethod,
       type: newType as 'expense' | 'refund',
       createdAt: existing.created_at,
+      accountId: newAccount,
+      importHash: existing.import_hash || null,
     };
 
     res.json({ expense: updated });
@@ -259,8 +276,8 @@ expensesRouter.post('/import', async (req: AuthenticatedRequest, res: Response):
 
     await runSafetyBackup('importar');
     const insertStmt = db.prepare(`
-      INSERT OR REPLACE INTO expenses (id, user_id, amount, date, category_id, description, payment_method, type, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT OR REPLACE INTO expenses (id, user_id, amount, date, category_id, description, payment_method, type, created_at, account_id, import_hash)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     // Only overwrite rows that belong to this user: an imported id that already
@@ -285,7 +302,10 @@ expensesRouter.post('/import', async (req: AuthenticatedRequest, res: Response):
         const createdAt = exp.createdAt || exp.created_at || Date.now();
 
         if (amount > 0 && isValidDate(date) && description) {
-          insertStmt.run(id, userId, amount, date, categoryId, description, paymentMethod, type, createdAt);
+          const prev = db.prepare('SELECT account_id, import_hash FROM expenses WHERE id = ? AND user_id = ?').get(id, userId) as { account_id: string | null; import_hash: string | null } | undefined;
+          const account = exp.accountId !== undefined ? accountFor(userId, exp.accountId) : prev?.account_id || null;
+          const hash = typeof exp.importHash === 'string' && /^[0-9a-f]{24}$/.test(exp.importHash) ? exp.importHash : prev?.import_hash || null;
+          insertStmt.run(id, userId, amount, date, categoryId, description, paymentMethod, type, createdAt, account, hash);
           imported++;
         }
       }
