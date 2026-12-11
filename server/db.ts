@@ -140,6 +140,46 @@ export const initDatabase = () => {
     console.error('[Database Migration Error]', err);
   }
 
+  // 6. Bancos conectados por open banking (Enable Banking). Solo lectura de saldos y movimientos.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS bank_links (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      session_id TEXT NOT NULL,
+      aspsp_name TEXT NOT NULL,
+      aspsp_country TEXT NOT NULL,
+      psu_type TEXT NOT NULL DEFAULT 'personal',
+      valid_until TEXT,
+      status TEXT NOT NULL DEFAULT 'activo',
+      last_sync INTEGER,
+      last_error TEXT,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_bank_links_user ON bank_links(user_id);
+    CREATE TABLE IF NOT EXISTS bank_accounts (
+      uid TEXT PRIMARY KEY,
+      link_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      account_id TEXT,
+      ident TEXT,
+      iban_tail TEXT,
+      name TEXT,
+      currency TEXT,
+      last_sync INTEGER,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_bank_accounts_link ON bank_accounts(link_id);
+    CREATE TABLE IF NOT EXISTS bank_states (
+      state TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      aspsp_name TEXT NOT NULL,
+      aspsp_country TEXT NOT NULL,
+      psu_type TEXT NOT NULL,
+      valid_until TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+  `);
+
   // Seed default administrator if users table is empty
   const userCount = db.prepare('SELECT COUNT(*) as count FROM users').get() as { count: number };
   if (userCount.count === 0) {

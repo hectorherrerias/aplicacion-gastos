@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ThemeProvider } from './context/ThemeContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ExpenseProvider, useExpenseContext } from './context/ExpenseContext';
-import { ToastProvider } from './components/ui/Toast';
+import { ToastProvider, useToast } from './components/ui/Toast';
 import { Header } from './components/layout/Header';
 import { KpiCards } from './components/kpi/KpiCards';
 import { ChartsSection } from './components/charts/ChartsSection';
@@ -37,6 +37,17 @@ const MainDashboard: React.FC = () => {
   const [version, setVersion] = useState(0);
   const [nuevoIngreso, setNuevoIngreso] = useState(false);
   const { reloadData } = useExpenseContext();
+  const { showToast } = useToast();
+
+  // Vuelta desde la web del banco (?banco=ok|error&msg=…): se avisa y se limpia la dirección
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const banco = q.get('banco');
+    if (!banco) return;
+    showToast({ title: banco === 'ok' ? 'Banco conectado' : 'No se conectó el banco', message: q.get('msg') || '', type: banco === 'ok' ? 'success' : 'error', duration: 8000 });
+    window.history.replaceState(null, '', window.location.pathname + window.location.hash);
+    setVersion((n) => n + 1);
+  }, []);
 
   useEffect(() => {
     const alCambiar = () => setVista(vistaDeUrl());

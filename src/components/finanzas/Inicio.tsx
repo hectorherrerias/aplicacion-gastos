@@ -7,6 +7,7 @@ import { CATEGORY_MAP } from '../../constants/categories';
 import type { CategoryId } from '../../types/expense';
 import { finanzasApi, euros, nombreMes, INGRESO_CATS, TIPOS_CUENTA, type Resumen } from '../../services/finanzas';
 import type { Vista } from './Navegacion';
+import { AvisoBancos } from './Bancos';
 
 ChartJS.register(BarElement, CategoryScale, LinearScale, Tooltip, Legend);
 
@@ -72,6 +73,8 @@ export const Inicio: React.FC<Props> = ({ version, onNuevoGasto, onNuevoIngreso,
           <button className="btn-secondary" onClick={() => irA('preguntar')}><MessageCircle size={16} /> Preguntar</button>
         </div>
       </div>
+
+      <AvisoBancos version={version} irA={() => irA('cuentas')} />
 
       <div className="fz-grid">
         <div className="fz-card">

@@ -14,11 +14,13 @@ import { recurringRouter } from './routes/recurring';
 import { startRecurringSchedule } from './recurring';
 import { internalRouter } from './routes/internal';
 import { finanzasRouter } from './routes/finanzas';
+import { bancosRouter, bancosVueltaRouter, startBancosSchedule } from './bancos';
 
 // 1. Initialize SQLite Database
 initDatabase();
 startBackupSchedule();
 startRecurringSchedule();
+startBancosSchedule();
 
 // 2. Create Express app
 const app = express();
@@ -51,6 +53,8 @@ app.use('/api/expenses', expensesRouter);
 app.use('/api/settings', settingsRouter);
 app.use('/api/recurring', recurringRouter);
 app.use('/api/internal', internalRouter);
+app.use('/api/finanzas/bancos', bancosRouter);
+app.use('/api/bancos', bancosVueltaRouter);
 app.use('/api/finanzas', finanzasRouter);
 
 // Health check endpoint (also verifies the database answers)

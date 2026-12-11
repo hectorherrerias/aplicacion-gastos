@@ -140,3 +140,6 @@
   .fz-inline { grid-template-columns: 1fr; }
   .fz-ask { flex-direction: column; }
 }
+
+.spin { animation: fz-spin 0.9s linear infinite; }
+@keyframes fz-spin { to { transform: rotate(360deg); } }

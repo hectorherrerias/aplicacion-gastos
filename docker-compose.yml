@@ -23,6 +23,8 @@ services:
     volumes:
       # Persistent SQLite storage + daily backups (./data/backups)
       - ./data:/app/data
+      # Clave privada de la conexión con los bancos (solo en el mini PC, fuera de git), solo lectura
+      - ./secrets:/app/secrets:ro
     networks:
       - default
       - jarvis
