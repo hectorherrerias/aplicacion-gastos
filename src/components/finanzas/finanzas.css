@@ -143,3 +143,26 @@
 
 .spin { animation: fz-spin 0.9s linear infinite; }
 @keyframes fz-spin { to { transform: rotate(360deg); } }
+
+/* Subir el Excel del banco: siempre a mano y fácil de ver */
+.fz-tab-subir:not(.on) { border-color: var(--border-focus); color: var(--primary-600, #059669); }
+.fz-subir {
+  display: flex; align-items: center; gap: 14px; width: 100%; text-align: left;
+  padding: 14px 16px; border-radius: var(--radius-lg); cursor: pointer;
+  border: 1.5px dashed var(--border-focus); background: var(--primary-50); color: var(--text-primary);
+  transition: all var(--transition-fast);
+}
+.fz-subir:hover { border-style: solid; box-shadow: var(--primary-glow); }
+.fz-subir-ico { flex: none; width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; background: var(--primary-gradient); color: #fff; }
+.fz-subir-txt { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.fz-subir-txt b { font-size: 0.98rem; }
+.fz-subir-txt span { font-size: 0.84rem; color: var(--text-secondary); line-height: 1.4; }
+.fz-subir-btn { flex: none; padding: 8px 16px; border-radius: var(--radius-full); background: var(--primary-gradient); color: #fff; font-weight: 700; font-size: 0.88rem; }
+[data-theme='dark'] .fz-subir { background: rgba(16, 185, 129, 0.08); }
+@media (max-width: 560px) { .fz-subir-btn { display: none; } }
+
+.fz-pasos { margin: 0; padding: 14px 16px 14px 36px; display: flex; flex-direction: column; gap: 8px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-lg); color: var(--text-secondary); font-size: 0.9rem; line-height: 1.45; }
+.fz-pasos b { color: var(--text-primary); }
+.fz-drop { padding: 32px 20px; }
+.fz-nueva { display: flex; gap: 8px; flex-wrap: wrap; }
+.fz-nueva .fz-input { flex: 1 1 220px; }

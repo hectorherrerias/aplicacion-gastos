@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Upload, FileText, Check } from 'lucide-react';
+import { Upload, FileText, Check, FileSpreadsheet } from 'lucide-react';
 import { useToast } from '../ui/Toast';
 import { CATEGORIES } from '../../constants/categories';
-import { finanzasApi, leerTexto, euros, INGRESO_CATS, type Cuenta, type FilaImport, type TipoMov } from '../../services/finanzas';
+import { archivoATextoCsv } from '../../utils/hojaCalculo';
+import { finanzasApi, euros, INGRESO_CATS, type Cuenta, type FilaImport, type TipoMov } from '../../services/finanzas';
 import type { Vista } from './Navegacion';
 
 type Fila = FilaImport & { incluir: boolean };
@@ -19,6 +20,31 @@ export const Importar: React.FC<{ version: number; onCambio: () => void; irA: (v
   const [trabajando, setTrabajando] = useState(false);
   const [encima, setEncima] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const [nueva, setNueva] = useState<string | null>(null);
+
+  // Crear la cuenta aquí mismo, sin salir de esta pantalla
+  const crear = async () => {
+    const name = (nueva || '').trim();
+    if (!name) return;
+    try {
+      const c = await finanzasApi.crearCuenta({ name, kind: 'banco' });
+      setCuentas((p) => [...p, c]);
+      setAccountId(c.id);
+      setNueva(null);
+      setError('');
+      onCambio();
+    } catch (e: any) {
+      setError(e.message);
+    }
+  };
+  const formNueva = (
+    <div className="fz-nueva">
+      <input className="fz-input" autoFocus placeholder="p. ej. Santander nómina" value={nueva || ''} maxLength={60}
+        onChange={(e) => setNueva(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void crear(); }} />
+      <button className="btn-primary" disabled={!(nueva || '').trim()} onClick={() => void crear()}>Crear</button>
+      {cuentas.length > 0 && <button className="btn-secondary" onClick={() => setNueva(null)}>Cancelar</button>}
+    </div>
+  );
 
   useEffect(() => {
     finanzasApi.cuentas().then((c) => {
@@ -31,14 +57,14 @@ export const Importar: React.FC<{ version: number; onCambio: () => void; irA: (v
   const leer = async (f: File) => {
     setError('');
     if (!accountId) { setError('Elige primero la cuenta del extracto.'); return; }
-    if (/\.(xlsx?|ods|pdf)$/i.test(f.name)) {
-      setError('Ese archivo no es CSV. Ábrelo en Excel o Numbers y usa «Guardar como… CSV», o descarga el extracto en CSV desde la web del banco.');
+    if (/\.(ods|pdf|numbers)$/i.test(f.name)) {
+      setError('Ese formato no vale. Descarga los movimientos en Excel (.xlsx o .xls) o en CSV desde la web de tu banco.');
       return;
     }
     setTrabajando(true);
     setArchivo(f.name);
     try {
-      const texto = await leerTexto(f);
+      const texto = await archivoATextoCsv(f);
       const r = await finanzasApi.previsualizar(accountId, texto);
       setFilas(r.filas.map((x) => ({ ...x, incluir: x.estado === 'nuevo' })));
       setIgnoradas(r.ignoradas);
@@ -81,10 +107,16 @@ export const Importar: React.FC<{ version: number; onCambio: () => void; irA: (v
 
   if (!cuentas.length) {
     return (
-      <div className="fz-card fz-empty">
-        <b>Primero crea la cuenta del banco</b>
-        Cada extracto pertenece a una cuenta. Créala y vuelve aquí.
-        <div style={{ marginTop: 14 }}><button className="btn-primary" onClick={() => irA('cuentas')}>Ir a Cuentas</button></div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div className="fz-head"><div><h2>Subir el Excel del banco</h2><p>Así entran tus movimientos sin apuntarlos uno a uno.</p></div></div>
+        <div className="fz-card">
+          <div className="fz-form">
+            <div className="fz-field"><span>Primero, ponle nombre a tu cuenta del banco</span></div>
+            <div className="fz-sub" style={{ marginTop: -6 }}>Solo se hace una vez. Si tienes varias cuentas, crea una por cada una.</div>
+            {formNueva}
+            {error && <div className="fz-error">{error}</div>}
+          </div>
+        </div>
       </div>
     );
   }
@@ -97,19 +129,32 @@ export const Importar: React.FC<{ version: number; onCambio: () => void; irA: (v
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div className="fz-head">
         <div>
-          <h2>Importar extracto del banco</h2>
-          <p>Descarga los movimientos en CSV desde la web o app de tu banco y súbelos aquí. Nada se guarda hasta que confirmes.</p>
+          <h2>Subir el Excel del banco</h2>
+          <p>Así entran tus movimientos sin apuntarlos uno a uno. Nada se guarda hasta que lo confirmes.</p>
         </div>
       </div>
 
+      {!filas && (
+        <ol className="fz-pasos">
+          <li><b>Descarga los movimientos</b> en la web o app de tu banco: busca «Movimientos» → «Descargar» o «Exportar» y elige <b>Excel</b>.</li>
+          <li><b>Elige la cuenta</b> y <b>sube el archivo</b> aquí abajo.</li>
+          <li><b>Revisa</b> lo que he entendido y pulsa <b>Importar</b>. Lo que ya subiste antes no se repite.</li>
+        </ol>
+      )}
+
       <div className="fz-card">
         <div className="fz-form">
-          <label className="fz-field"><span>¿De qué cuenta es el extracto?</span>
-            <select className="fz-input" value={accountId} onChange={(e) => { setAccountId(e.target.value); setFilas(null); }}>
+          <label className="fz-field"><span>1. ¿De qué cuenta es?</span>
+            <select className="fz-input" value={accountId} onChange={(e) => {
+              if (e.target.value === '__nueva') { setNueva(''); return; }
+              setAccountId(e.target.value); setFilas(null);
+            }}>
               <option value="">Elige una cuenta…</option>
               {cuentas.map((c) => <option key={c.id} value={c.id}>{c.name}{c.bank ? ` · ${c.bank}` : ''}</option>)}
+              <option value="__nueva">＋ Otra cuenta nueva…</option>
             </select>
           </label>
+          {nueva !== null && formNueva}
           <div
             className={`fz-drop${encima ? ' on' : ''}`}
             onClick={() => input.current?.click()}
@@ -117,10 +162,10 @@ export const Importar: React.FC<{ version: number; onCambio: () => void; irA: (v
             onDragLeave={() => setEncima(false)}
             onDrop={(e) => { e.preventDefault(); setEncima(false); const f = e.dataTransfer.files[0]; if (f) leer(f); }}
           >
-            <Upload size={26} style={{ marginBottom: 6 }} />
-            <div style={{ fontWeight: 700 }}>{trabajando ? 'Leyendo…' : archivo ? `Archivo: ${archivo}` : 'Pulsa o arrastra aquí el CSV'}</div>
-            <div style={{ fontSize: '0.82rem', marginTop: 4 }}>Vale cualquier CSV con columnas de fecha, concepto e importe (o cargo y abono).</div>
-            <input ref={input} type="file" accept=".csv,.txt,text/csv" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) leer(f); }} />
+            {archivo ? <FileSpreadsheet size={30} style={{ marginBottom: 6 }} /> : <Upload size={30} style={{ marginBottom: 6 }} />}
+            <div style={{ fontWeight: 700, fontSize: '1.02rem' }}>{trabajando ? 'Leyendo…' : archivo ? archivo : '2. Pulsa aquí para elegir el archivo'}</div>
+            <div style={{ fontSize: '0.82rem', marginTop: 4 }}>{archivo ? 'Pulsa para cambiarlo' : 'Excel (.xlsx, .xls) o CSV · en el ordenador también puedes arrastrarlo'}</div>
+            <input ref={input} type="file" accept=".xlsx,.xls,.csv,.txt,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) leer(f); }} />
           </div>
           {error && <div className="fz-error">{error}</div>}
         </div>
@@ -128,8 +173,9 @@ export const Importar: React.FC<{ version: number; onCambio: () => void; irA: (v
 
       {filas && filas.length > 0 && (
         <div className="fz-card">
-          <h3><span><FileText size={16} style={{ verticalAlign: -3 }} /> {filas.length} movimientos leídos</span></h3>
+          <h3><span><FileText size={16} style={{ verticalAlign: -3 }} /> 3. Revisa los {filas.length} movimientos</span></h3>
           <div className="fz-note">
+            {nuevos === 0 && ya > 0 && !manual ? <><b>Ya lo tenías todo:</b> no hay movimientos nuevos en este archivo. </> : null}
             <b>{nuevos}</b> nuevos{ya ? <> · <b>{ya}</b> ya importados antes (no se repiten)</> : null}
             {manual ? <> · <b>{manual}</b> parecen ya apuntados a mano (desmarcados; márcalos si no lo son)</> : null}
             {ignoradas ? <> · {ignoradas} líneas sin fecha o importe ignoradas</> : null}. Revisa la categoría y desmarca lo que no quieras.

@@ -45,19 +45,6 @@ export interface FilaImport {
   nota: string;
 }
 
-export interface EnlaceBanco {
-  id: string;
-  banco: string;
-  pais: string;
-  estado: 'activo' | 'caducado' | string;
-  caduca: string | null;
-  diasRestantes: number | null;
-  ultimaSync: number | null;
-  error: string | null;
-  cuentas: { uid: string; nombre: string; iban: string; moneda: string; cuentaId: string | null; cuenta: string | null }[];
-}
-export interface BancoDisponible { name: string; country: string; logo?: string; psu_types?: string[]; beta?: boolean }
-
 export const INGRESO_CATS: { id: IngresoCat; name: string; emoji: string }[] = [
   { id: 'nomina', name: 'Nómina', emoji: '💼' },
   { id: 'extra', name: 'Extra', emoji: '✨' },
@@ -98,23 +85,8 @@ export const finanzasApi = {
   resumen: async (meses = 12) => pedir<Resumen>(`/resumen?meses=${meses}`),
   previsualizar: async (accountId: string, texto: string) => pedir<{ filas: FilaImport[]; ignoradas: number }>('/importar/previsualizar', 'POST', { accountId, texto }),
   confirmar: async (accountId: string, filas: FilaImport[]) => pedir<{ gastos: number; ingresos: number; saltados: number }>('/importar/confirmar', 'POST', { accountId, filas }),
-  bancos: async () => pedir<{ configurado: boolean; redirect: string; enlaces: EnlaceBanco[] }>('/bancos'),
-  listaBancos: async () => (await pedir<{ bancos: BancoDisponible[] }>('/bancos/lista')).bancos,
-  conectarBanco: async (banco: string, tipo: 'personal' | 'business') => (await pedir<{ url: string }>('/bancos/conectar', 'POST', { banco, tipo })).url,
-  sincronizarBanco: async (id: string) => pedir<{ nuevos: number; enlazados: number; ingresos: number; cuentas: number }>(`/bancos/${id}/sincronizar`, 'POST', {}),
-  desconectarBanco: async (id: string) => pedir(`/bancos/${id}`, 'DELETE'),
   preguntar: async (pregunta: string) => (await pedir<{ respuesta: string }>('/preguntar', 'POST', { pregunta })).respuesta,
 };
-
-// Los bancos españoles suelen dar el CSV en Windows-1252: si no es UTF-8 válido, se lee así
-export async function leerTexto(file: File): Promise<string> {
-  const buf = await file.arrayBuffer();
-  try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(buf);
-  } catch {
-    return new TextDecoder('windows-1252').decode(buf);
-  }
-}
 
 const MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 export const nombreMes = (m: string, corto = false) => {

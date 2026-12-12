@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { Plus, Pencil, Trash2 } from 'lucide-react';
 import { useToast } from '../ui/Toast';
 import { Modal } from './Modal';
-import { Bancos } from './Bancos';
 import { finanzasApi, euros, hoyISO, TIPOS_CUENTA, type Cuenta, type TipoCuenta } from '../../services/finanzas';
 
 const COLORES = ['#059669', '#2563eb', '#7c3aed', '#d97706', '#e11d48', '#0891b2', '#475569'];
@@ -111,7 +110,6 @@ export const Cuentas: React.FC<{ version: number; onCambio: () => void }> = ({ v
         </div>
         <button className="btn-primary" onClick={() => setEditando(null)}><Plus size={16} /> Nueva cuenta</button>
       </div>
-      <Bancos version={version} onCambio={onCambio} />
       <div className="fz-card">
         {cargando ? (
           <div className="fz-empty">Cargando…</div>

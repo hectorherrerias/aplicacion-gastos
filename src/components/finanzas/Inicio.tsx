@@ -1,13 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Chart as ChartJS, BarElement, CategoryScale, LinearScale, Tooltip, Legend } from 'chart.js';
 import { Bar } from 'react-chartjs-2';
-import { ArrowDownCircle, ArrowUpCircle, PiggyBank, Landmark, Plus, Upload, MessageCircle, RefreshCw } from 'lucide-react';
+import { ArrowDownCircle, ArrowUpCircle, PiggyBank, Landmark, Plus, FileSpreadsheet, RefreshCw } from 'lucide-react';
 import { useExpenseContext } from '../../context/ExpenseContext';
 import { CATEGORY_MAP } from '../../constants/categories';
 import type { CategoryId } from '../../types/expense';
 import { finanzasApi, euros, nombreMes, INGRESO_CATS, TIPOS_CUENTA, type Resumen } from '../../services/finanzas';
 import type { Vista } from './Navegacion';
-import { AvisoBancos } from './Bancos';
 
 ChartJS.register(BarElement, CategoryScale, LinearScale, Tooltip, Legend);
 
@@ -64,17 +63,22 @@ export const Inicio: React.FC<Props> = ({ version, onNuevoGasto, onNuevoIngreso,
       <div className="fz-head">
         <div>
           <h2>Tu dinero en {nombreMes(mes)}</h2>
-          <p>Todo junto: gastos, ingresos y cuentas. Sigue apuntando a mano o importa el extracto del banco.</p>
+          <p>Gastos, ingresos y cuentas en un solo sitio.</p>
         </div>
         <div className="fz-actions">
           <button className="btn-primary" onClick={onNuevoGasto}><Plus size={16} /> Gasto</button>
           <button className="btn-secondary" onClick={onNuevoIngreso}><Plus size={16} /> Ingreso</button>
-          <button className="btn-secondary" onClick={() => irA('importar')}><Upload size={16} /> Importar extracto</button>
-          <button className="btn-secondary" onClick={() => irA('preguntar')}><MessageCircle size={16} /> Preguntar</button>
         </div>
       </div>
 
-      <AvisoBancos version={version} irA={() => irA('cuentas')} />
+      <button className="fz-subir" onClick={() => irA('importar')}>
+        <span className="fz-subir-ico"><FileSpreadsheet size={22} /></span>
+        <span className="fz-subir-txt">
+          <b>Subir el Excel del banco</b>
+          <span>Descarga tus movimientos del banco y súbelos aquí: entran todos de golpe y sin repetir.</span>
+        </span>
+        <span className="fz-subir-btn">Subir</span>
+      </button>
 
       <div className="fz-grid">
         <div className="fz-card">
@@ -156,7 +160,7 @@ export const Inicio: React.FC<Props> = ({ version, onNuevoGasto, onNuevoIngreso,
         <div className="fz-card">
           <h3>Últimos movimientos</h3>
           {datos.ultimos.length === 0 ? (
-            <div className="fz-empty"><b>Todavía no hay movimientos</b>Apunta un gasto o importa un extracto.</div>
+            <div className="fz-empty"><b>Todavía no hay movimientos</b>Apunta un gasto o sube el Excel del banco.</div>
           ) : (
             <div className="fz-list">
               {datos.ultimos.map((u) => {
