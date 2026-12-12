@@ -41,8 +41,9 @@ export interface FilaImport {
   tipo: TipoMov;
   categoria: string;
   hash: string;
-  estado: 'nuevo' | 'ya_importado' | 'posible_manual';
+  estado: 'nuevo' | 'ya_importado' | 'posible_manual' | 'traspaso';
   nota: string;
+  manualId?: string;
 }
 
 export const INGRESO_CATS: { id: IngresoCat; name: string; emoji: string }[] = [
@@ -84,7 +85,8 @@ export const finanzasApi = {
   borrarIngreso: async (id: string) => pedir(`/ingresos/${id}`, 'DELETE'),
   resumen: async (meses = 12) => pedir<Resumen>(`/resumen?meses=${meses}`),
   previsualizar: async (accountId: string, texto: string) => pedir<{ filas: FilaImport[]; ignoradas: number }>('/importar/previsualizar', 'POST', { accountId, texto }),
-  confirmar: async (accountId: string, filas: FilaImport[]) => pedir<{ gastos: number; ingresos: number; saltados: number }>('/importar/confirmar', 'POST', { accountId, filas }),
+  confirmar: async (accountId: string, filas: FilaImport[], enlazar: { hash: string; manualId: string; tipo: TipoMov }[]) =>
+    pedir<{ gastos: number; ingresos: number; saltados: number; enlazados: number }>('/importar/confirmar', 'POST', { accountId, filas, enlazar }),
   preguntar: async (pregunta: string) => (await pedir<{ respuesta: string }>('/preguntar', 'POST', { pregunta })).respuesta,
 };
 

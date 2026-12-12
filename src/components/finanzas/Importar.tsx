@@ -86,14 +86,19 @@ export const Importar: React.FC<{ version: number; onCambio: () => void; irA: (v
     return { n: sel.length, gastos: Math.round(g * 100) / 100, ingresos: Math.round(i * 100) / 100 };
   }, [filas]);
 
+  // Lo que ya tenías apuntado (con el bot o a mano) y no marcas se enlaza: queda en su cuenta y no vuelve a salir
+  const enlaces = (filas || []).filter((f) => !f.incluir && f.estado === 'posible_manual' && f.manualId).map((f) => ({ hash: f.hash, manualId: f.manualId!, tipo: f.tipo }));
+
   const confirmar = async () => {
     if (!filas) return;
     const sel = filas.filter((f) => f.incluir);
-    if (!sel.length) return;
+    if (!sel.length && !enlaces.length) return;
     setTrabajando(true);
     try {
-      const r = await finanzasApi.confirmar(accountId, sel);
-      showToast({ title: 'Extracto importado', message: `${r.gastos} gastos y ${r.ingresos} ingresos añadidos${r.saltados ? ` (${r.saltados} ya estaban)` : ''}.`, type: 'success' });
+      const r = await finanzasApi.confirmar(accountId, sel, enlaces);
+      const partes = [`${r.gastos} gastos y ${r.ingresos} ingresos añadidos`];
+      if (r.enlazados) partes.push(`${r.enlazados} que ya tenías apuntados, enlazados a la cuenta`);
+      showToast({ title: 'Extracto importado', message: `${partes.join(' · ')}.`, type: 'success' });
       setFilas(null);
       setArchivo('');
       onCambio();
@@ -124,6 +129,7 @@ export const Importar: React.FC<{ version: number; onCambio: () => void; irA: (v
   const nuevos = filas?.filter((f) => f.estado === 'nuevo').length || 0;
   const ya = filas?.filter((f) => f.estado === 'ya_importado').length || 0;
   const manual = filas?.filter((f) => f.estado === 'posible_manual').length || 0;
+  const traspasos = filas?.filter((f) => f.estado === 'traspaso').length || 0;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -175,9 +181,10 @@ export const Importar: React.FC<{ version: number; onCambio: () => void; irA: (v
         <div className="fz-card">
           <h3><span><FileText size={16} style={{ verticalAlign: -3 }} /> 3. Revisa los {filas.length} movimientos</span></h3>
           <div className="fz-note">
-            {nuevos === 0 && ya > 0 && !manual ? <><b>Ya lo tenías todo:</b> no hay movimientos nuevos en este archivo. </> : null}
+            {nuevos === 0 && ya > 0 && !manual && !traspasos ? <><b>Ya lo tenías todo:</b> no hay movimientos nuevos en este archivo. </> : null}
             <b>{nuevos}</b> nuevos{ya ? <> · <b>{ya}</b> ya importados antes (no se repiten)</> : null}
-            {manual ? <> · <b>{manual}</b> parecen ya apuntados a mano (desmarcados; márcalos si no lo son)</> : null}
+            {manual ? <> · <b>{manual}</b> ya los tenías apuntados (se enlazan, no se repiten)</> : null}
+            {traspasos ? <> · <b>{traspasos}</b> traspasos entre tus cuentas (no cuentan como gasto)</> : null}
             {ignoradas ? <> · {ignoradas} líneas sin fecha o importe ignoradas</> : null}. Revisa la categoría y desmarca lo que no quieras.
           </div>
           <div className="fz-table-wrap" style={{ maxHeight: '55vh' }}>
@@ -190,7 +197,7 @@ export const Importar: React.FC<{ version: number; onCambio: () => void; irA: (v
                   <tr key={f.hash} className={f.incluir ? '' : 'off'}>
                     <td><input type="checkbox" checked={f.incluir} disabled={f.estado === 'ya_importado'} onChange={(e) => cambiar(i, { incluir: e.target.checked })} aria-label="Incluir" /></td>
                     <td style={{ whiteSpace: 'nowrap' }}>{f.fecha.split('-').reverse().join('/')}</td>
-                    <td style={{ minWidth: 180 }}>{f.concepto}</td>
+                    <td style={{ minWidth: 180 }}>{f.concepto}{(f.estado === 'posible_manual' || f.estado === 'traspaso') && f.nota ? <div className="fz-muted" style={{ fontSize: '0.76rem', marginTop: 2 }}>{f.nota}</div> : null}</td>
                     <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }} className={f.tipo === 'expense' ? 'fz-neg' : 'fz-pos'}>{f.tipo === 'expense' ? '−' : '+'}{euros(f.importe)}</td>
                     <td>
                       <select value={f.tipo} onChange={(e) => {
@@ -212,7 +219,8 @@ export const Importar: React.FC<{ version: number; onCambio: () => void; irA: (v
                     <td>
                       {f.estado === 'nuevo' && <span className="fz-tag nuevo">Nuevo</span>}
                       {f.estado === 'ya_importado' && <span className="fz-tag ya">Ya estaba</span>}
-                      {f.estado === 'posible_manual' && <span className="fz-tag manual" title={f.nota}>¿Repetido?</span>}
+                      {f.estado === 'posible_manual' && <span className="fz-tag manual" title={f.nota}>Ya apuntado</span>}
+                      {f.estado === 'traspaso' && <span className="fz-tag ya" title={f.nota}>Traspaso</span>}
                     </td>
                   </tr>
                 ))}
@@ -221,11 +229,11 @@ export const Importar: React.FC<{ version: number; onCambio: () => void; irA: (v
           </div>
           <div className="fz-sticky">
             <div className="fz-sub" style={{ margin: 0 }}>
-              Se añadirán <b>{cuenta.n}</b>: gastos {euros(cuenta.gastos)} · ingresos {euros(cuenta.ingresos)}
+              Se añadirán <b>{cuenta.n}</b>: gastos {euros(cuenta.gastos)} · ingresos {euros(cuenta.ingresos)}{enlaces.length ? <> · se enlazan <b>{enlaces.length}</b></> : null}
             </div>
             <div className="fz-actions">
               <button className="btn-secondary" onClick={() => { setFilas(null); setArchivo(''); }}>Cancelar</button>
-              <button className="btn-primary" disabled={!cuenta.n || trabajando} onClick={confirmar}><Check size={16} /> Importar {cuenta.n}</button>
+              <button className="btn-primary" disabled={(!cuenta.n && !enlaces.length) || trabajando} onClick={confirmar}><Check size={16} /> {cuenta.n ? `Importar ${cuenta.n}` : 'Guardar'}</button>
             </div>
           </div>
         </div>

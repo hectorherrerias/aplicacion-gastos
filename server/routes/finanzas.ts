@@ -242,7 +242,7 @@ function partir(linea: string, sep: string): string[] {
   return out;
 }
 export function numero(v: string): number | null {
-  let s = String(v || '').replace(/[€\s ]|EUR/gi, '');
+  let s = String(v || '').replace(/[−‒–—]/g, '-').replace(/[€\s ]|EUR/gi, '');
   if (!s) return null;
   let neg = false;
   if (/^\(.*\)$/.test(s)) { neg = true; s = s.slice(1, -1); }
@@ -271,7 +271,7 @@ export function fecha(v: string): string | null {
   return null;
 }
 
-interface Columnas { fecha: number; concepto: number[]; importe: number; cargo: number; abono: number }
+interface Columnas { fecha: number; concepto: number[]; importe: number; cargo: number; abono: number; estado: number; comision: number; tipo: number; divisa: number }
 function columnas(cab: string[]): Columnas | null {
   const h = cab.map((x) => plano(x));
   const busca = (re: RegExp, excluir?: RegExp) => h.findIndex((x) => re.test(x) && !(excluir && excluir.test(x)));
@@ -283,10 +283,15 @@ function columnas(cab: string[]): Columnas | null {
   const cargo = busca(/cargo|debe|gasto|debit|salida/);
   const abono = busca(/abono|haber|ingreso|credit|entrada/);
   if (f < 0 || (importe < 0 && (cargo < 0 || abono < 0))) return null;
-  return { fecha: f, concepto: concepto.length ? concepto.slice(0, 2) : [], importe, cargo, abono };
+  // Columnas extra de Revolut y similares: estado, comisión, tipo de movimiento y divisa
+  const estado = busca(/^(estado|state|status)$/);
+  const comision = busca(/^(comision|comisiones|fee|fees)$/);
+  const tipo = busca(/^(tipo|type|tipo de movimiento)$/);
+  const divisa = busca(/^(divisa|currency|moneda)$/);
+  return { fecha: f, concepto: concepto.length ? concepto.slice(0, 2) : [], importe, cargo, abono, estado, comision, tipo, divisa };
 }
 
-interface FilaImport { n: number; fecha: string; concepto: string; importe: number; tipo: 'expense' | 'refund' | 'income'; categoria: string; hash: string; estado: 'nuevo' | 'ya_importado' | 'posible_manual'; nota: string }
+interface FilaImport { n: number; fecha: string; concepto: string; importe: number; tipo: 'expense' | 'refund' | 'income'; categoria: string; hash: string; estado: 'nuevo' | 'ya_importado' | 'posible_manual' | 'traspaso'; nota: string; manualId?: string }
 
 function analizar(userId: string, accountId: string, texto: string): { filas: FilaImport[]; ignoradas: number; error?: string } {
   const lineas = texto.replace(/^﻿/, '').split(/\r?\n/).filter((l) => l.trim());
@@ -303,10 +308,23 @@ function analizar(userId: string, accountId: string, texto: string): { filas: Fi
   const filas: FilaImport[] = [];
   let ignoradas = 0;
   const yaHash = db.prepare('SELECT 1 FROM expenses WHERE user_id = ? AND import_hash = ? UNION ALL SELECT 1 FROM incomes WHERE user_id = ? AND import_hash = ? LIMIT 1');
-  const manual = db.prepare(`SELECT description, date FROM expenses WHERE user_id = ? AND import_hash IS NULL AND ABS(amount - ?) < 0.005
-                               AND date BETWEEN date(?, '-3 days') AND date(?, '+3 days') AND type = ? LIMIT 1`);
-  const manualIng = db.prepare(`SELECT description, date FROM incomes WHERE user_id = ? AND import_hash IS NULL AND ABS(amount - ?) < 0.005
-                                  AND date BETWEEN date(?, '-3 days') AND date(?, '+3 days') LIMIT 1`);
+  const manual = db.prepare(`SELECT id, description, date FROM expenses WHERE user_id = ? AND import_hash IS NULL AND (account_id IS NULL OR account_id = ?)
+                               AND ABS(amount - ?) < 0.005 AND date BETWEEN date(?, '-3 days') AND date(?, '+3 days') AND type = ? ORDER BY ABS(julianday(date) - julianday(?)) LIMIT 1`);
+  const manualIng = db.prepare(`SELECT id, description, date FROM incomes WHERE user_id = ? AND import_hash IS NULL AND (account_id IS NULL OR account_id = ?)
+                                  AND ABS(amount - ?) < 0.005 AND date BETWEEN date(?, '-3 days') AND date(?, '+3 days') ORDER BY ABS(julianday(date) - julianday(?)) LIMIT 1`);
+  // Dinero que pasa entre tus cuentas (p. ej. del Santander a Revolut): no es gasto ni ingreso
+  const GENERICAS = new Set(['cuenta', 'cuentas', 'tarjeta', 'nomina', 'ahorro', 'ahorros', 'banco', 'principal', 'corriente', 'credito', 'debito', 'efectivo', 'personal', 'online', 'comun']);
+  const otras = (db.prepare('SELECT name, bank FROM accounts WHERE user_id = ? AND id != ?').all(userId, accountId) as { name: string; bank: string }[])
+    .flatMap((a) => plano(`${a.name} ${a.bank || ''}`).split(/[^a-z0-9]+/))
+    .filter((w) => w.length >= 4 && !GENERICAS.has(w));
+  const propia = db.prepare('SELECT name, bank FROM accounts WHERE id = ?').get(accountId) as { name: string; bank: string } | undefined;
+  const mias = new Set(plano(`${propia?.name || ''} ${propia?.bank || ''}`).split(/[^a-z0-9]+/));
+  // La propia cuenta no cuenta: en el Excel de Revolut casi todo pone «Revolut»
+  const claves = [...new Set([...otras, 'revolut', 'n26', 'wise', 'bunq', 'trade republic', 'myinvestor', 'indexa', 'vivid money'])].filter((k) => !mias.has(k));
+  const esTraspaso = (texto: string, tipoMov: string) =>
+    /recarga|top.?up|intercambio|exchange|transfer.*entre|traspaso/.test(tipoMov) ||
+    /traspaso|entre (mis )?cuentas|cuenta propia|top.?up/.test(texto) ||
+    claves.some((k) => new RegExp(`(^|[^a-z0-9])${k}([^a-z0-9]|$)`).test(texto));
   for (let i = cab + 1; i < lineas.length && filas.length < 5000; i++) {
     const c = partir(lineas[i], sep);
     const f = fecha(c[col.fecha] || '');
@@ -318,7 +336,13 @@ function analizar(userId: string, accountId: string, texto: string): { filas: Fi
       if (ca) imp = -Math.abs(ca); else if (ab) imp = Math.abs(ab);
     }
     if (!f || imp === null || imp === 0) { ignoradas++; continue; }
-    const concepto = (col.concepto.length ? col.concepto.map((k) => c[k] || '').filter(Boolean).join(' · ') : '').replace(/\s+/g, ' ').trim().slice(0, 200) || 'Movimiento del banco';
+    // Revolut: lo revertido, rechazado o pendiente no es un gasto real
+    if (col.estado >= 0 && /revert|declin|rechaz|fallid|fail|cancel|pendient|pending/.test(plano(c[col.estado] || ''))) { ignoradas++; continue; }
+    if (col.comision >= 0) { const fee = numero(c[col.comision] || ''); if (fee) imp -= Math.abs(fee); }
+    let concepto = (col.concepto.length ? col.concepto.map((k) => c[k] || '').filter(Boolean).join(' · ') : '').replace(/\s+/g, ' ').trim().slice(0, 190) || 'Movimiento del banco';
+    const div = col.divisa >= 0 ? String(c[col.divisa] || '').trim().toUpperCase() : '';
+    if (div && div !== 'EUR' && /^[A-Z]{3}$/.test(div)) concepto += ` (${div})`;
+    const tipoMov = col.tipo >= 0 ? plano(c[col.tipo] || '') : '';
     const importe = r2(Math.abs(imp));
     const pc = plano(concepto);
     const tipo: FilaImport['tipo'] = imp < 0 ? 'expense' : /devoluci|reembols|anulaci|abono compra|retrocesi/.test(pc) ? 'refund' : 'income';
@@ -331,12 +355,14 @@ function analizar(userId: string, accountId: string, texto: string): { filas: Fi
     else if (tipo === 'income') categoria = /nomina|salario|sueldo|payroll/.test(pc) ? 'nomina' : /bizum/.test(pc) ? 'bizum' : /interes|rendimiento|remunera/.test(pc) ? 'intereses' : 'otros';
     let estado: FilaImport['estado'] = 'nuevo';
     let nota = '';
+    let manualId: string | undefined;
     if (yaHash.get(userId, hash, userId, hash)) { estado = 'ya_importado'; nota = 'Ya estaba importado'; }
     else {
-      const m = (tipo === 'income' ? manualIng.get(userId, importe, f, f) : manual.get(userId, importe, f, f, tipo)) as { description: string; date: string } | undefined;
-      if (m) { estado = 'posible_manual'; nota = `¿Ya lo apuntaste a mano? «${m.description}» (${m.date})`; }
+      const m = (tipo === 'income' ? manualIng.get(userId, accountId, importe, f, f, f) : manual.get(userId, accountId, importe, f, f, tipo, f)) as { id: string; description: string; date: string } | undefined;
+      if (m) { estado = 'posible_manual'; manualId = m.id; nota = `Ya lo tenías apuntado: «${m.description}» (${m.date.split('-').reverse().join('/')}). Se enlaza en vez de repetirlo.`; }
+      else if (esTraspaso(pc, tipoMov)) { estado = 'traspaso'; nota = 'Dinero entre tus cuentas: no cuenta como gasto ni ingreso. Márcalo si sí lo es.'; }
     }
-    filas.push({ n: i + 1, fecha: f, concepto, importe, tipo, categoria, hash, estado, nota });
+    filas.push({ n: i + 1, fecha: f, concepto, importe, tipo, categoria, hash, estado, nota, manualId });
   }
   return { filas, ignoradas };
 }
@@ -356,15 +382,24 @@ finanzasRouter.post('/importar/confirmar', async (req: AuthenticatedRequest, res
   const userId = uid(req, res); if (!userId) return;
   const accountId = cuentaDe(userId, req.body?.accountId);
   if (!accountId) { res.status(400).json({ error: 'Cuenta no válida.' }); return; }
-  const filas = Array.isArray(req.body?.filas) ? req.body.filas.slice(0, 5000) : null;
-  if (!filas || !filas.length) { res.status(400).json({ error: 'No hay movimientos que importar.' }); return; }
+  const filas = Array.isArray(req.body?.filas) ? req.body.filas.slice(0, 5000) : [];
+  const enlazar = Array.isArray(req.body?.enlazar) ? req.body.enlazar.slice(0, 5000) : [];
+  if (!filas.length && !enlazar.length) { res.status(400).json({ error: 'No hay movimientos que importar.' }); return; }
   await runSafetyBackup('importar-extracto');
   const ya = db.prepare('SELECT 1 FROM expenses WHERE user_id = ? AND import_hash = ? UNION ALL SELECT 1 FROM incomes WHERE user_id = ? AND import_hash = ? LIMIT 1');
   const insG = db.prepare(`INSERT INTO expenses (id, user_id, amount, date, category_id, description, payment_method, type, created_at, account_id, import_hash)
                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const insI = db.prepare(`INSERT INTO incomes (id, user_id, amount, date, category_id, description, account_id, import_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-  let gastos = 0, ingresos = 0, saltados = 0;
+  let gastos = 0, ingresos = 0, saltados = 0, enlazados = 0;
+  // Lo que ya habías apuntado (a mano o con el bot) se marca como importado y se asigna a la cuenta
+  const enlG = db.prepare('UPDATE expenses SET import_hash = ?, account_id = COALESCE(account_id, ?) WHERE id = ? AND user_id = ? AND import_hash IS NULL');
+  const enlI = db.prepare('UPDATE incomes SET import_hash = ?, account_id = COALESCE(account_id, ?) WHERE id = ? AND user_id = ? AND import_hash IS NULL');
   db.transaction(() => {
+    for (const e of enlazar) {
+      const hash = String(e?.hash || '');
+      if (!/^[0-9a-f]{24}$/.test(hash) || typeof e?.manualId !== 'string' || ya.get(userId, hash, userId, hash)) continue;
+      enlazados += (e.tipo === 'income' ? enlI : enlG).run(hash, accountId, e.manualId, userId).changes;
+    }
     let k = 0;
     for (const f of filas) {
       const hash = String(f?.hash || '');
@@ -383,7 +418,7 @@ finanzasRouter.post('/importar/confirmar', async (req: AuthenticatedRequest, res
       }
     }
   })();
-  res.json({ gastos, ingresos, saltados });
+  res.json({ gastos, ingresos, saltados, enlazados });
 });
 
 // ---------------------------------------------------------------- Preguntar a la IA local
