@@ -11,6 +11,8 @@ export interface Cuenta {
   archived: boolean;
   balance: number | null;
   movimientos: number;
+  subidoEl?: number | null;
+  hasta?: string | null;
 }
 export type IngresoCat = 'nomina' | 'extra' | 'bizum' | 'intereses' | 'otros';
 export interface Ingreso {

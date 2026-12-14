@@ -53,7 +53,17 @@ const cuentaJson = (userId: string, c: CuentaRow) => ({
   balanceRef: c.balance_ref, balanceDate: c.balance_date, archived: !!c.archived, balance: saldo(userId, c),
   movimientos: (db.prepare('SELECT (SELECT COUNT(*) FROM expenses WHERE user_id = ? AND account_id = ?) + (SELECT COUNT(*) FROM incomes WHERE user_id = ? AND account_id = ?) AS n')
     .get(userId, c.id, userId, c.id) as { n: number }).n,
+  ...ultimaSubida(userId, c.id),
 });
+// Cuándo subiste el último Excel de esta cuenta y hasta qué fecha llegaban sus movimientos
+function ultimaSubida(userId: string, accountId: string): { subidoEl: number | null; hasta: string | null } {
+  const r = db.prepare(`SELECT MAX(created_at) AS subido, MAX(date) AS hasta FROM (
+      SELECT created_at, date FROM expenses WHERE user_id = ? AND account_id = ? AND import_hash IS NOT NULL
+      UNION ALL SELECT created_at, date FROM incomes WHERE user_id = ? AND account_id = ? AND import_hash IS NOT NULL
+      UNION ALL SELECT created_at, date FROM traspasos WHERE user_id = ? AND account_id = ? AND import_hash IS NOT NULL)`)
+    .get(userId, accountId, userId, accountId, userId, accountId) as { subido: number | null; hasta: string | null };
+  return { subidoEl: r.subido ?? null, hasta: r.hasta ?? null };
+}
 
 finanzasRouter.get('/cuentas', (req: AuthenticatedRequest, res: Response) => {
   const userId = uid(req, res); if (!userId) return;

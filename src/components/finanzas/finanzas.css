@@ -166,3 +166,26 @@
 .fz-drop { padding: 32px 20px; }
 .fz-nueva { display: flex; gap: 8px; flex-wrap: wrap; }
 .fz-nueva .fz-input { flex: 1 1 220px; }
+
+/* Subir Excel: una tarjeta por banco */
+.fz-bancos { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.fz-banco {
+  display: flex; flex-direction: column; justify-content: space-between; gap: 14px;
+  padding: 16px; border-radius: var(--radius-lg); background: var(--bg-card);
+  border: 1px solid var(--border-color); border-top: 4px solid var(--border-focus);
+  transition: all var(--transition-fast);
+}
+.fz-banco.on { border-color: var(--border-focus); background: var(--primary-50); }
+.fz-banco-cab { display: flex; align-items: center; gap: 12px; }
+.fz-banco-btn { width: 100%; justify-content: center; padding: 12px 14px; font-size: 0.95rem; }
+.fz-banco-nuevo { border-top: 1px dashed var(--border-color); border-style: dashed; }
+.fz-destino { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.9rem; margin-bottom: 10px; }
+.fz-input-sm { width: auto; padding: 5px 10px; font-size: 0.84rem; margin-left: auto; }
+.fz-ok { background: var(--success-bg, #ecfdf5); color: var(--success, #047857); padding: 10px 12px; border-radius: 10px; font-size: 0.86rem; font-weight: 600; margin-bottom: 10px; }
+.fz-sugerencia { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+@media (max-width: 560px) { .fz-input-sm { margin-left: 0; width: 100%; } }
+@media (max-width: 560px) {
+  .fz-row-cuenta { flex-wrap: wrap; row-gap: 8px; }
+  .fz-row-cuenta .fz-row-main { flex: 1 1 0; min-width: 0; }
+  .fz-row-cuenta .fz-row-btns { flex: 1 0 100%; justify-content: flex-end; }
+}

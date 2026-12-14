@@ -88,7 +88,7 @@ const MainDashboard: React.FC = () => {
           <Inicio version={version} onNuevoGasto={() => handleOpenAdd('expense')} onNuevoIngreso={() => setNuevoIngreso(true)} irA={irA} />
         )}
         {vista === 'ingresos' && <Ingresos version={version} onCambio={huboCambios} />}
-        {vista === 'cuentas' && <Cuentas version={version} onCambio={huboCambios} />}
+        {vista === 'cuentas' && <Cuentas version={version} onCambio={huboCambios} irA={irA} />}
         {vista === 'importar' && <Importar version={version} onCambio={huboCambios} irA={irA} />}
         {vista === 'preguntar' && <Preguntar />}
 

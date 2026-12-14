@@ -1,5 +1,7 @@
-import React, { useEffect, useState } from 'react';
-import { Plus, Pencil, Trash2 } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Plus, Pencil, Trash2, Upload } from 'lucide-react';
+import { dejarArchivo } from '../../utils/bancoDelArchivo';
+import type { Vista } from './Navegacion';
 import { useToast } from '../ui/Toast';
 import { Modal } from './Modal';
 import { finanzasApi, euros, hoyISO, TIPOS_CUENTA, type Cuenta, type TipoCuenta } from '../../services/finanzas';
@@ -78,7 +80,9 @@ const CuentaModal: React.FC<{ cuenta?: Cuenta | null; onCerrar: () => void; onGu
   );
 };
 
-export const Cuentas: React.FC<{ version: number; onCambio: () => void }> = ({ version, onCambio }) => {
+export const Cuentas: React.FC<{ version: number; onCambio: () => void; irA: (v: Vista) => void }> = ({ version, onCambio, irA }) => {
+  const input = useRef<HTMLInputElement>(null);
+  const destino = useRef('');
   const { showToast } = useToast();
   const [lista, setLista] = useState<Cuenta[]>([]);
   const [editando, setEditando] = useState<Cuenta | null | undefined>(undefined);
@@ -120,7 +124,7 @@ export const Cuentas: React.FC<{ version: number; onCambio: () => void }> = ({ v
             {lista.map((c) => {
               const t = TIPOS_CUENTA.find((x) => x.id === c.kind);
               return (
-                <div className="fz-row" key={c.id}>
+                <div className="fz-row fz-row-cuenta" key={c.id}>
                   <div className="fz-dot" style={{ background: `${c.color}22`, color: c.color }}>{t?.emoji || '🏦'}</div>
                   <div className="fz-row-main">
                     <div className="fz-row-title">{c.name}</div>
@@ -130,6 +134,11 @@ export const Cuentas: React.FC<{ version: number; onCambio: () => void }> = ({ v
                   </div>
                   <div className="fz-amount">{c.balance === null ? <span className="fz-muted">sin saldo</span> : euros(c.balance)}</div>
                   <div className="fz-row-btns">
+                    {c.kind !== 'efectivo' && (
+                      <button className="btn-secondary btn-sm" onClick={() => { destino.current = c.id; input.current?.click(); }} title="Subir el Excel de esta cuenta">
+                        <Upload size={14} /> Subir Excel
+                      </button>
+                    )}
                     <button className="fz-icon-btn" onClick={() => setEditando(c)} aria-label="Editar"><Pencil size={15} /></button>
                     <button className="fz-icon-btn" onClick={() => borrar(c)} aria-label="Borrar"><Trash2 size={15} /></button>
                   </div>
@@ -139,6 +148,8 @@ export const Cuentas: React.FC<{ version: number; onCambio: () => void }> = ({ v
           </div>
         )}
       </div>
+      <input ref={input} type="file" hidden accept=".xlsx,.xls,.csv,.txt,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) { dejarArchivo(f, destino.current); irA('importar'); } }} />
       {editando !== undefined && <CuentaModal cuenta={editando} onCerrar={() => setEditando(undefined)} onGuardado={onCambio} />}
     </div>
   );
