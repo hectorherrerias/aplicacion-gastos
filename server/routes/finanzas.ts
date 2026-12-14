@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import { db } from '../db';
 import { authMiddleware, AuthenticatedRequest } from '../auth';
 import { runSafetyBackup } from '../backup';
-import { CATEGORIAS, deducirCategoria, plano, palabras } from './internal';
+import { CATEGORIAS, deducirCategoria, plano, palabras, aprenderCategoria } from '../categorias';
 
 // Punto central de finanzas: cuentas, ingresos, panel de resumen, importar extractos del banco (CSV)
 // y preguntas a la IA local (Ollama, dentro del mini PC: los datos no salen de casa).
@@ -64,6 +64,20 @@ function ultimaSubida(userId: string, accountId: string): { subidoEl: number | n
     .get(userId, accountId, userId, accountId, userId, accountId) as { subido: number | null; hasta: string | null };
   return { subidoEl: r.subido ?? null, hasta: r.hasta ?? null };
 }
+
+// Categoría que propone la app para una descripción (formulario de gasto) y aprender cuando la cambias
+finanzasRouter.get('/categoria', (req: AuthenticatedRequest, res: Response) => {
+  const userId = uid(req, res); if (!userId) return;
+  const d = String(req.query.d || '').trim().slice(0, 200);
+  res.json(d ? deducirCategoria(userId, d) : { categoria: 'otros', como: '' });
+});
+finanzasRouter.post('/categoria/aprender', (req: AuthenticatedRequest, res: Response) => {
+  const userId = uid(req, res); if (!userId) return;
+  const d = String(req.body?.descripcion || '').trim().slice(0, 200);
+  const c = String(req.body?.categoria || '');
+  if (d && CATEGORIAS.includes(c)) aprenderCategoria(userId, d, c);
+  res.json({ ok: true });
+});
 
 finanzasRouter.get('/cuentas', (req: AuthenticatedRequest, res: Response) => {
   const userId = uid(req, res); if (!userId) return;
@@ -304,7 +318,7 @@ function columnas(cab: string[]): Columnas | null {
   return { fecha: f, concepto: concepto.length ? concepto.slice(0, 2) : [], importe, cargo, abono, estado, comision, tipo, divisa };
 }
 
-interface FilaImport { n: number; fecha: string; concepto: string; importe: number; tipo: 'expense' | 'refund' | 'income'; categoria: string; hash: string; estado: 'nuevo' | 'ya_importado' | 'posible_manual' | 'traspaso'; nota: string; manualId?: string;
+interface FilaImport { n: number; fecha: string; concepto: string; importe: number; tipo: 'expense' | 'refund' | 'income'; categoria: string; sugerida?: string; hash: string; estado: 'nuevo' | 'ya_importado' | 'posible_manual' | 'traspaso'; nota: string; manualId?: string;
   convertir?: { tabla: 'expenses' | 'incomes'; id: string; modo: 'mismo' | 'contrapartida' } }
 // Compras con tarjeta, bizums y recibos no se toman por traspaso solo porque coincida el importe
 const NO_EMPAREJAR = /bizum|compra|tarj|card|pago con tarjeta|recibo|domicilia|adeudo|comision|cuota/;
@@ -413,7 +427,7 @@ function analizar(userId: string, accountId: string, texto: string): { filas: Fi
         nota += ` Tu apunte «${m.description}» (${fd(m.date)}) se quitará de ${tipo === 'income' ? 'ingresos' : 'gastos'}.`;
       }
     }
-    filas.push({ n: i + 1, fecha: f, concepto, importe, tipo, categoria, hash, estado, nota, manualId, convertir });
+    filas.push({ n: i + 1, fecha: f, concepto, importe, tipo, categoria, sugerida: categoria, hash, estado, nota, manualId, convertir });
   }
   return { filas, ignoradas };
 }
@@ -495,6 +509,8 @@ finanzasRouter.post('/importar/confirmar', async (req: AuthenticatedRequest, res
         const tipo = f.tipo === 'refund' ? 'refund' : 'expense';
         const metodo = /bizum/i.test(desc) ? 'bizum' : /transf/i.test(desc) ? 'transferencia' : 'tarjeta';
         insG.run(nuevoId('exp-imp'), userId, importe, f.fecha, CATEGORIAS.includes(f.categoria) ? f.categoria : 'otros', desc, metodo, tipo, ts, accountId, hash);
+        // Si cambiaste la categoría que proponía la app, la recuerda para ese comercio
+        if (tipo === 'expense' && typeof f.sugerida === 'string' && f.categoria !== f.sugerida) aprenderCategoria(userId, desc, f.categoria);
         gastos++;
       }
     }
@@ -505,7 +521,7 @@ finanzasRouter.post('/importar/confirmar', async (req: AuthenticatedRequest, res
 // ---------------------------------------------------------------- Preguntar a la IA local
 const OLLAMA = (process.env.OLLAMA_URL || 'http://ollama:11434').replace(/\/$/, '');
 const MODELO = process.env.OLLAMA_MODEL || 'llama3.2';
-const NOMBRE_CAT: Record<string, string> = { vivienda: 'Vivienda', alimentacion: 'Alimentación', transporte: 'Transporte', ocio: 'Ocio', salud: 'Salud', educacion: 'Educación', otros: 'Otros',
+const NOMBRE_CAT: Record<string, string> = { vivienda: 'Vivienda', alimentacion: 'Alimentación', transporte: 'Transporte', ocio: 'Ocio', salud: 'Salud', educacion: 'Educación', compras: 'Compras', suscripciones: 'Suscripciones', cuidado: 'Cuidado personal', otros: 'Otros',
   nomina: 'Nómina', extra: 'Extra', bizum: 'Bizum', intereses: 'Intereses' };
 const MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const nombreMes = (m: string) => `${MES[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;

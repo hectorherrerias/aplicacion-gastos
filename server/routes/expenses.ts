@@ -2,6 +2,7 @@ import { Router, Response } from 'express';
 import { db } from '../db';
 import { authMiddleware, AuthenticatedRequest } from '../auth';
 import { runSafetyBackup } from '../backup';
+import { aprenderCategoria } from '../categorias';
 
 export const expensesRouter = Router();
 
@@ -184,6 +185,8 @@ expensesRouter.put('/:id', (req: AuthenticatedRequest, res: Response): void => {
       SET amount = ?, date = ?, category_id = ?, description = ?, payment_method = ?, type = ?, account_id = ?
       WHERE id = ? AND user_id = ?
     `).run(parsedAmount, newDate, newCategory, newDesc, newMethod, newType, newAccount, id, userId);
+    // Si cambias la categoría, se recuerda para ese comercio la próxima vez
+    if (newType === 'expense' && newCategory !== existing.category_id) aprenderCategoria(userId, newDesc, newCategory);
 
     const updated = {
       id,

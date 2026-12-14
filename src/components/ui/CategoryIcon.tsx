@@ -7,6 +7,9 @@ import {
   HeartPulse,
   GraduationCap,
   Package,
+  ShoppingBag,
+  Repeat,
+  Scissors,
 } from 'lucide-react';
 import type { LucideProps } from 'lucide-react';
 import type { CategoryId } from '../../types/expense';
@@ -29,6 +32,12 @@ export const CategoryIcon: React.FC<CategoryIconProps> = ({ categoryId, ...props
       return <HeartPulse {...props} />;
     case 'educacion':
       return <GraduationCap {...props} />;
+    case 'compras':
+      return <ShoppingBag {...props} />;
+    case 'suscripciones':
+      return <Repeat {...props} />;
+    case 'cuidado':
+      return <Scissors {...props} />;
     case 'otros':
     default:
       return <Package {...props} />;

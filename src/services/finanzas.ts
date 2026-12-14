@@ -42,6 +42,7 @@ export interface FilaImport {
   importe: number;
   tipo: TipoMov;
   categoria: string;
+  sugerida?: string;
   hash: string;
   estado: 'nuevo' | 'ya_importado' | 'posible_manual' | 'traspaso';
   nota: string;
@@ -86,6 +87,8 @@ export const finanzasApi = {
   crearIngreso: async (i: Partial<Ingreso>) => (await pedir<{ ingreso: Ingreso }>('/ingresos', 'POST', i)).ingreso,
   editarIngreso: async (id: string, i: Partial<Ingreso>) => (await pedir<{ ingreso: Ingreso }>(`/ingresos/${id}`, 'PUT', i)).ingreso,
   borrarIngreso: async (id: string) => pedir(`/ingresos/${id}`, 'DELETE'),
+  categoria: async (d: string) => pedir<{ categoria: string; como: string }>(`/categoria?d=${encodeURIComponent(d)}`),
+  aprenderCategoria: async (descripcion: string, categoria: string) => pedir<{ ok: boolean }>('/categoria/aprender', 'POST', { descripcion, categoria }),
   resumen: async (meses = 12) => pedir<Resumen>(`/resumen?meses=${meses}`),
   previsualizar: async (accountId: string, texto: string) => pedir<{ filas: FilaImport[]; ignoradas: number }>('/importar/previsualizar', 'POST', { accountId, texto }),
   confirmar: async (accountId: string, filas: FilaImport[], enlazar: { hash: string; manualId: string; tipo: TipoMov }[], traspasos: FilaImport[]) =>

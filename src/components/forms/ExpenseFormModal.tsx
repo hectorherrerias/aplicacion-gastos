@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   Plus,
@@ -44,6 +44,9 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
   const [accountId, setAccountId] = useState<string>('');
   const [cuentas, setCuentas] = useState<Cuenta[]>([]);
   const [errorMsg, setErrorMsg] = useState<string>('');
+  // Categoría que propone la app según lo que escribes; si eliges otra a mano, deja de cambiarla y la recuerda
+  const [sugerida, setSugerida] = useState<string>('');
+  const elegidaAMano = useRef(false);
 
   // Cuentas para elegir de dónde sale el dinero (opcional)
   useEffect(() => {
@@ -92,7 +95,22 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
       setAccountId('');
       setErrorMsg('');
     }
+    setSugerida('');
+    elegidaAMano.current = false;
   }, [expenseToEdit, isOpen, defaultType]);
+
+  useEffect(() => {
+    const d = description.trim();
+    if (!isOpen || expenseToEdit || type !== 'expense' || elegidaAMano.current || d.length < 3) return;
+    const t = setTimeout(() => {
+      finanzasApi.categoria(d).then((r) => {
+        if (elegidaAMano.current || !CATEGORIES.some((c) => c.id === r.categoria)) return;
+        setSugerida(r.categoria);
+        if (r.categoria !== 'otros') setCategoryId(r.categoria as CategoryId);
+      }).catch(() => {});
+    }, 350);
+    return () => clearTimeout(t);
+  }, [description, isOpen, expenseToEdit, type]);
 
   if (!isOpen) return null;
 
@@ -145,6 +163,9 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
         type,
         accountId: accountId || null,
       });
+      if (type === 'expense' && elegidaAMano.current && sugerida && sugerida !== categoryId) {
+        finanzasApi.aprenderCategoria(description.trim(), categoryId).catch(() => {});
+      }
 
       // Celebration micro-interaction
       try {
@@ -343,6 +364,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
                     type="button"
                     onClick={() => {
                       setCategoryId(cat.id);
+                      elegidaAMano.current = true;
                       setErrorMsg('');
                     }}
                     className={`category-chip-btn ${isSelected ? 'selected' : ''}`}

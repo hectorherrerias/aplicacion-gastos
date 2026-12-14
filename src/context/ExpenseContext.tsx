@@ -333,6 +333,9 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
       ocio: { totalExpenses: 0, totalRefunds: 0, count: 0 },
       salud: { totalExpenses: 0, totalRefunds: 0, count: 0 },
       educacion: { totalExpenses: 0, totalRefunds: 0, count: 0 },
+      compras: { totalExpenses: 0, totalRefunds: 0, count: 0 },
+      suscripciones: { totalExpenses: 0, totalRefunds: 0, count: 0 },
+      cuidado: { totalExpenses: 0, totalRefunds: 0, count: 0 },
       otros: { totalExpenses: 0, totalRefunds: 0, count: 0 },
     };
 

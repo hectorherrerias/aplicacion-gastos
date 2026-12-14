@@ -4,7 +4,7 @@ import fs from 'fs';
 import jwt from 'jsonwebtoken';
 import { db } from './db';
 import { authMiddleware, AuthenticatedRequest } from './auth';
-import { CATEGORIAS, deducirCategoria, plano } from './routes/internal';
+import { CATEGORIAS, deducirCategoria, plano } from './categorias';
 
 // Bancos conectados por open banking (Enable Banking, regulado por PSD2). SOLO LECTURA: saldos y movimientos.
 // - La clave privada vive en el mini PC (secrets/, fuera de git) y nunca sale de él.

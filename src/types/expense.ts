@@ -5,6 +5,9 @@ export type CategoryId =
   | 'ocio'
   | 'salud'
   | 'educacion'
+  | 'compras'
+  | 'suscripciones'
+  | 'cuidado'
   | 'otros';
 
 export interface CategoryInfo {

@@ -61,19 +61,9 @@ internalRouter.get('/monthly', (req: Request, res: Response) => {
 // Si no llega categoría, se deduce de los gastos anteriores con palabras parecidas y, si no hay, por palabras clave.
 // Solo se pueden borrar (deshacer) los apuntados por esta vía en las últimas 24 horas.
 
-export const CATEGORIAS = ['vivienda', 'alimentacion', 'transporte', 'ocio', 'salud', 'educacion', 'otros'];
+import { CATEGORIAS, deducirCategoria, plano, palabras } from '../categorias';
+export { CATEGORIAS, deducirCategoria, plano, palabras };
 const METODOS = ['tarjeta', 'efectivo', 'bizum', 'transferencia', 'otro'];
-const CLAVES: [RegExp, string][] = [
-  [/\b(alquiler|luz|agua|gas|internet|fibra|comunidad|hipoteca|ikea|mueble|casa|piso|limpieza)\b/, 'vivienda'],
-  [/\b(gasolina|diesel|gasoil|parking|aparcamiento|peaje|metro|bus|autobus|tren|renfe|cercanias|taxi|uber|cabify|bolt|abono|transporte|itv|taller|coche|vuelo)\b/, 'transporte'],
-  [/\b(farmacia|medic\w*|dentista|fisio\w*|optica|gafas|lentillas|seguro medico|analisis|hospital|consulta)\b/, 'salud'],
-  [/\b(curso|libro\w*|academia|matricula|universidad|master|clase\w*|formacion|udemy|tajamar)\b/, 'educacion'],
-  [/\b(cine|concierto|entradas?|netflix|spotify|hbo|disney|prime|juego\w*|ps5|steam|copas|fiesta|escapada|viaje|hotel|gimnasio|gym|padel|futbol|partido)\b/, 'ocio'],
-  [/\b(super\w*|mercadona|carrefour|lidl|dia|alcampo|aldi|compra|comida|cena|desayuno|almuerzo|merienda|cafe|restaurante|bar|kfc|mcdonalds|burger|pizza|kebab|sushi|glovo|just eat|uber eats|pan|fruta)\b/, 'alimentacion'],
-];
-export const plano = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-const VACIAS = new Set(['con', 'para', 'por', 'del', 'los', 'las', 'una', 'uno', 'que', 'mas', 'muy']);
-export const palabras = (s: string) => plano(s).split(/[^a-z0-9ñ]+/).filter((w) => w.length >= 3 && !VACIAS.has(w));
 
 function usuario(req: Request, res: Response): string | null {
   if (!tokenOk(req)) {
@@ -86,32 +76,6 @@ function usuario(req: Request, res: Response): string | null {
     return null;
   }
   return user.id;
-}
-
-export function deducirCategoria(userId: string, descripcion: string): { categoria: string; como: string } {
-  const mias = palabras(descripcion);
-  if (mias.length) {
-    const previos = db
-      .prepare("SELECT description, category_id FROM expenses WHERE user_id = ? AND type = 'expense' ORDER BY created_at DESC LIMIT 500")
-      .all(userId) as { description: string; category_id: string }[];
-    const puntos: Record<string, number> = {};
-    const ejemplo: Record<string, string> = {};
-    for (const p of previos) {
-      const suyas = palabras(p.description);
-      const n = mias.filter((w) => suyas.some((s) => s === w || (w.length >= 5 && s.length >= 5 && s.slice(0, 5) === w.slice(0, 5)))).length;
-      if (n && CATEGORIAS.includes(p.category_id)) {
-        puntos[p.category_id] = (puntos[p.category_id] || 0) + n;
-        if (!ejemplo[p.category_id]) ejemplo[p.category_id] = p.description;
-      }
-    }
-    const orden = Object.entries(puntos).sort((a, b) => b[1] - a[1]);
-    if (orden.length && (orden.length === 1 || orden[0][1] > orden[1][1])) {
-      return { categoria: orden[0][0], como: `como «${ejemplo[orden[0][0]]}»` };
-    }
-  }
-  const t = plano(descripcion);
-  const hit = CLAVES.find(([re]) => re.test(t));
-  return { categoria: hit ? hit[1] : 'otros', como: '' };
 }
 
 internalRouter.post('/expenses', (req: Request, res: Response) => {

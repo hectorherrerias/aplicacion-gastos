@@ -148,6 +148,14 @@ export const initDatabase = () => {
     );
     CREATE INDEX IF NOT EXISTS idx_traspasos_user_date ON traspasos(user_id, date);
     CREATE INDEX IF NOT EXISTS idx_traspasos_hash ON traspasos(user_id, import_hash);
+    CREATE TABLE IF NOT EXISTS categoria_aprendida (
+      user_id TEXT NOT NULL,
+      clave TEXT NOT NULL,
+      categoria TEXT NOT NULL,
+      veces INTEGER NOT NULL DEFAULT 1,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, clave)
+    );
   `);
   try {
     const cols = (db.prepare("PRAGMA table_info('expenses')").all() as Array<{ name: string }>).map((c) => c.name);

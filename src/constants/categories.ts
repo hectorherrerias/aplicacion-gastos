@@ -44,7 +44,7 @@ export const CATEGORIES: CategoryInfo[] = [
     color: '#e11d48', // Rose / Red
     bgColor: '#ffe4e6',
     borderColor: '#fecdd3',
-    description: 'Farmacia, médicos, gimnasio, cuidado personal',
+    description: 'Farmacia, médicos, dentista, óptica y fisio',
   },
   {
     id: 'educacion',
@@ -56,13 +56,40 @@ export const CATEGORIES: CategoryInfo[] = [
     description: 'Cursos, libros, software formativo y matrículas',
   },
   {
+    id: 'compras',
+    name: 'Compras',
+    icon: 'ShoppingBag',
+    color: '#db2777', // Pink
+    bgColor: '#fce7f3',
+    borderColor: '#fbcfe8',
+    description: 'Ropa, Amazon, tecnología, regalos y bazar',
+  },
+  {
+    id: 'suscripciones',
+    name: 'Suscripciones',
+    icon: 'Repeat',
+    color: '#0d9488', // Teal
+    bgColor: '#ccfbf1',
+    borderColor: '#99f6e4',
+    description: 'Netflix, Spotify, Claude, iCloud, renting y cuotas mensuales',
+  },
+  {
+    id: 'cuidado',
+    name: 'Cuidado personal',
+    icon: 'Scissors',
+    color: '#ca8a04', // Yellow
+    bgColor: '#fef9c3',
+    borderColor: '#fef08a',
+    description: 'Barbería, peluquería, perfumería y cosmética',
+  },
+  {
     id: 'otros',
     name: 'Otros',
     icon: 'Package',
     color: '#64748b', // Slate
     bgColor: '#f1f5f9',
     borderColor: '#e2e8f0',
-    description: 'Compras varias, imprevistos y regalos',
+    description: 'Imprevistos y lo que no encaja en otra',
   },
 ];
 
