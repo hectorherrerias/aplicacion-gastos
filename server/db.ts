@@ -130,6 +130,24 @@ export const initDatabase = () => {
     );
     CREATE INDEX IF NOT EXISTS idx_incomes_user_date ON incomes(user_id, date);
     CREATE INDEX IF NOT EXISTS idx_incomes_hash ON incomes(import_hash);
+
+    -- Dinero que pasa entre tus propias cuentas (p. ej. Santander → Revolut): no es gasto ni ingreso,
+    -- pero cuenta para el saldo de cada cuenta y sirve para reconocer la otra mitad al importar.
+    -- "origen" guarda el apunte que se reclasificó (si lo hubo), por si hay que recuperarlo.
+    CREATE TABLE IF NOT EXISTS traspasos (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      account_id TEXT,
+      sentido TEXT NOT NULL CHECK (sentido IN ('sale', 'entra')),
+      amount REAL NOT NULL,
+      date TEXT NOT NULL,
+      description TEXT NOT NULL,
+      import_hash TEXT,
+      origen TEXT,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_traspasos_user_date ON traspasos(user_id, date);
+    CREATE INDEX IF NOT EXISTS idx_traspasos_hash ON traspasos(user_id, import_hash);
   `);
   try {
     const cols = (db.prepare("PRAGMA table_info('expenses')").all() as Array<{ name: string }>).map((c) => c.name);

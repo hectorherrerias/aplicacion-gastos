@@ -44,7 +44,9 @@ function saldo(userId: string, c: CuentaRow): number | null {
                           FROM expenses WHERE user_id = ? AND account_id = ? AND date > ?`).get(userId, c.id, desde) as { t: number };
   const i = db.prepare('SELECT COALESCE(SUM(amount), 0) AS t FROM incomes WHERE user_id = ? AND account_id = ? AND date > ?')
     .get(userId, c.id, desde) as { t: number };
-  return r2(c.balance_ref + e.t + i.t);
+  const t = db.prepare(`SELECT COALESCE(SUM(CASE WHEN sentido = 'entra' THEN amount ELSE -amount END), 0) AS t
+                          FROM traspasos WHERE user_id = ? AND account_id = ? AND date > ?`).get(userId, c.id, desde) as { t: number };
+  return r2(c.balance_ref + e.t + i.t + t.t);
 }
 const cuentaJson = (userId: string, c: CuentaRow) => ({
   id: c.id, name: c.name, kind: c.kind, bank: c.bank || '', color: c.color || '#059669',
@@ -109,6 +111,7 @@ finanzasRouter.delete('/cuentas/:id', (req: AuthenticatedRequest, res: Response)
   db.transaction(() => {
     db.prepare('UPDATE expenses SET account_id = NULL WHERE user_id = ? AND account_id = ?').run(userId, id);
     db.prepare('UPDATE incomes SET account_id = NULL WHERE user_id = ? AND account_id = ?').run(userId, id);
+    db.prepare('UPDATE traspasos SET account_id = NULL WHERE user_id = ? AND account_id = ?').run(userId, id);
     db.prepare('DELETE FROM accounts WHERE id = ? AND user_id = ?').run(id, userId);
   })();
   res.json({ ok: true });
@@ -291,7 +294,11 @@ function columnas(cab: string[]): Columnas | null {
   return { fecha: f, concepto: concepto.length ? concepto.slice(0, 2) : [], importe, cargo, abono, estado, comision, tipo, divisa };
 }
 
-interface FilaImport { n: number; fecha: string; concepto: string; importe: number; tipo: 'expense' | 'refund' | 'income'; categoria: string; hash: string; estado: 'nuevo' | 'ya_importado' | 'posible_manual' | 'traspaso'; nota: string; manualId?: string }
+interface FilaImport { n: number; fecha: string; concepto: string; importe: number; tipo: 'expense' | 'refund' | 'income'; categoria: string; hash: string; estado: 'nuevo' | 'ya_importado' | 'posible_manual' | 'traspaso'; nota: string; manualId?: string;
+  convertir?: { tabla: 'expenses' | 'incomes'; id: string; modo: 'mismo' | 'contrapartida' } }
+// Compras con tarjeta, bizums y recibos no se toman por traspaso solo porque coincida el importe
+const NO_EMPAREJAR = /bizum|compra|tarj|card|pago con tarjeta|recibo|domicilia|adeudo|comision|cuota/;
+const euroTxt = (n: number) => `${n.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
 
 function analizar(userId: string, accountId: string, texto: string): { filas: FilaImport[]; ignoradas: number; error?: string } {
   const lineas = texto.replace(/^﻿/, '').split(/\r?\n/).filter((l) => l.trim());
@@ -325,6 +332,14 @@ function analizar(userId: string, accountId: string, texto: string): { filas: Fi
     /recarga|top.?up|intercambio|exchange|transfer.*entre|traspaso/.test(tipoMov) ||
     /traspaso|entre (mis )?cuentas|cuenta propia|top.?up/.test(texto) ||
     claves.some((k) => new RegExp(`(^|[^a-z0-9])${k}([^a-z0-9]|$)`).test(texto));
+  // La otra mitad de un traspaso: ya registrada como traspaso, o importada antes como gasto/ingreso en otra cuenta tuya
+  const yaTras = db.prepare('SELECT 1 FROM traspasos WHERE user_id = ? AND import_hash = ? LIMIT 1');
+  const ventana = `AND ABS(amount - ?) < 0.005 AND date BETWEEN date(?, '-3 days') AND date(?, '+3 days') ORDER BY ABS(julianday(date) - julianday(?)) LIMIT 1`;
+  const parTras = db.prepare(`SELECT account_id, date FROM traspasos WHERE user_id = ? AND account_id IS NOT NULL AND account_id != ? AND sentido = ? ${ventana}`);
+  const movOtraG = db.prepare(`SELECT id, description, date, account_id FROM expenses WHERE user_id = ? AND account_id IS NOT NULL AND account_id != ? AND type = 'expense' ${ventana}`);
+  const movOtraI = db.prepare(`SELECT id, description, date, account_id FROM incomes WHERE user_id = ? AND account_id IS NOT NULL AND account_id != ? ${ventana}`);
+  const nombres = new Map((db.prepare('SELECT id, name FROM accounts WHERE user_id = ?').all(userId) as { id: string; name: string }[]).map((a) => [a.id, a.name]));
+  const nombreDe = (id: string) => nombres.get(id) || 'otra cuenta';
   for (let i = cab + 1; i < lineas.length && filas.length < 5000; i++) {
     const c = partir(lineas[i], sep);
     const f = fecha(c[col.fecha] || '');
@@ -356,13 +371,39 @@ function analizar(userId: string, accountId: string, texto: string): { filas: Fi
     let estado: FilaImport['estado'] = 'nuevo';
     let nota = '';
     let manualId: string | undefined;
+    let convertir: FilaImport['convertir'];
     if (yaHash.get(userId, hash, userId, hash)) { estado = 'ya_importado'; nota = 'Ya estaba importado'; }
+    else if (yaTras.get(userId, hash)) { estado = 'ya_importado'; nota = 'Traspaso ya registrado'; }
     else {
+      const sale = imp < 0;
+      const porTexto = esTraspaso(pc, tipoMov);
+      // Compras con tarjeta y bizums no se emparejan solo por importe: sería fácil confundirlos
+      const emparejable = porTexto || !NO_EMPAREJAR.test(`${pc} ${tipoMov}`);
+      const otraMitad = emparejable ? (parTras.get(userId, accountId, sale ? 'entra' : 'sale', importe, f, f, f) as { account_id: string; date: string } | undefined) : undefined;
+      const contra = emparejable && !otraMitad
+        ? ((sale ? movOtraI : movOtraG).get(userId, accountId, importe, f, f, f) as { id: string; description: string; date: string; account_id: string } | undefined)
+        : undefined;
+      const contraOk = contra && (porTexto || !NO_EMPAREJAR.test(plano(contra.description))) ? contra : undefined;
       const m = (tipo === 'income' ? manualIng.get(userId, accountId, importe, f, f, f) : manual.get(userId, accountId, importe, f, f, tipo, f)) as { id: string; description: string; date: string } | undefined;
-      if (m) { estado = 'posible_manual'; manualId = m.id; nota = `Ya lo tenías apuntado: «${m.description}» (${m.date.split('-').reverse().join('/')}). Se enlaza en vez de repetirlo.`; }
-      else if (esTraspaso(pc, tipoMov)) { estado = 'traspaso'; nota = 'Dinero entre tus cuentas: no cuenta como gasto ni ingreso. Márcalo si sí lo es.'; }
+      const fd = (d: string) => d.split('-').reverse().join('/');
+      if (otraMitad) {
+        estado = 'traspaso';
+        nota = `Traspaso: coincide con ${euroTxt(importe)} que ${sale ? 'entraron en' : 'salieron de'} ${nombreDe(otraMitad.account_id)} el ${fd(otraMitad.date)}. No cuenta como gasto ni ingreso.`;
+      } else if (contraOk) {
+        estado = 'traspaso';
+        convertir = { tabla: sale ? 'incomes' : 'expenses', id: contraOk.id, modo: 'contrapartida' };
+        nota = `Traspaso: coincide con «${contraOk.description}» de ${nombreDe(contraOk.account_id)} (${fd(contraOk.date)}). Ese ${sale ? 'ingreso' : 'gasto'} también pasará a traspaso para no contarlo dos veces.`;
+      } else if (porTexto) {
+        estado = 'traspaso';
+        nota = 'Dinero entre tus cuentas: no cuenta como gasto ni ingreso. Márcalo si sí lo es.';
+      } else if (m) { estado = 'posible_manual'; manualId = m.id; nota = `Ya lo tenías apuntado: «${m.description}» (${fd(m.date)}). Se enlaza en vez de repetirlo.`; }
+      // Si este mismo traspaso lo habías apuntado como gasto (p. ej. «Revolut» con el bot), se quita de gastos
+      if (estado === 'traspaso' && !convertir && m && esTraspaso(plano(m.description), '')) {
+        convertir = { tabla: tipo === 'income' ? 'incomes' : 'expenses', id: m.id, modo: 'mismo' };
+        nota += ` Tu apunte «${m.description}» (${fd(m.date)}) se quitará de ${tipo === 'income' ? 'ingresos' : 'gastos'}.`;
+      }
     }
-    filas.push({ n: i + 1, fecha: f, concepto, importe, tipo, categoria, hash, estado, nota, manualId });
+    filas.push({ n: i + 1, fecha: f, concepto, importe, tipo, categoria, hash, estado, nota, manualId, convertir });
   }
   return { filas, ignoradas };
 }
@@ -384,13 +425,17 @@ finanzasRouter.post('/importar/confirmar', async (req: AuthenticatedRequest, res
   if (!accountId) { res.status(400).json({ error: 'Cuenta no válida.' }); return; }
   const filas = Array.isArray(req.body?.filas) ? req.body.filas.slice(0, 5000) : [];
   const enlazar = Array.isArray(req.body?.enlazar) ? req.body.enlazar.slice(0, 5000) : [];
-  if (!filas.length && !enlazar.length) { res.status(400).json({ error: 'No hay movimientos que importar.' }); return; }
+  const traspasos = Array.isArray(req.body?.traspasos) ? req.body.traspasos.slice(0, 5000) : [];
+  if (!filas.length && !enlazar.length && !traspasos.length) { res.status(400).json({ error: 'No hay movimientos que importar.' }); return; }
   await runSafetyBackup('importar-extracto');
   const ya = db.prepare('SELECT 1 FROM expenses WHERE user_id = ? AND import_hash = ? UNION ALL SELECT 1 FROM incomes WHERE user_id = ? AND import_hash = ? LIMIT 1');
   const insG = db.prepare(`INSERT INTO expenses (id, user_id, amount, date, category_id, description, payment_method, type, created_at, account_id, import_hash)
                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const insI = db.prepare(`INSERT INTO incomes (id, user_id, amount, date, category_id, description, account_id, import_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-  let gastos = 0, ingresos = 0, saltados = 0, enlazados = 0;
+  let gastos = 0, ingresos = 0, saltados = 0, enlazados = 0, nTraspasos = 0, reclasificados = 0;
+  const yaT = db.prepare('SELECT 1 FROM traspasos WHERE user_id = ? AND import_hash = ? LIMIT 1');
+  const insT = db.prepare(`INSERT INTO traspasos (id, user_id, account_id, sentido, amount, date, description, import_hash, origen, created_at)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   // Lo que ya habías apuntado (a mano o con el bot) se marca como importado y se asigna a la cuenta
   const enlG = db.prepare('UPDATE expenses SET import_hash = ?, account_id = COALESCE(account_id, ?) WHERE id = ? AND user_id = ? AND import_hash IS NULL');
   const enlI = db.prepare('UPDATE incomes SET import_hash = ?, account_id = COALESCE(account_id, ?) WHERE id = ? AND user_id = ? AND import_hash IS NULL');
@@ -400,12 +445,38 @@ finanzasRouter.post('/importar/confirmar', async (req: AuthenticatedRequest, res
       if (!/^[0-9a-f]{24}$/.test(hash) || typeof e?.manualId !== 'string' || ya.get(userId, hash, userId, hash)) continue;
       enlazados += (e.tipo === 'income' ? enlI : enlG).run(hash, accountId, e.manualId, userId).changes;
     }
+    // Traspasos entre tus cuentas: se guardan aparte. Si había un apunte que era la otra mitad (o el mismo
+    // movimiento apuntado con el bot), se pasa a traspaso; el apunte original queda guardado en "origen".
+    for (const t of traspasos) {
+      const hash = String(t?.hash || '');
+      const importe = r2(Number(t?.importe));
+      const desc = String(t?.concepto || '').trim().slice(0, MAX_DESC);
+      if (!/^[0-9a-f]{24}$/.test(hash) || !fechaOk(t?.fecha) || !(importe > 0) || !desc || yaT.get(userId, hash) || ya.get(userId, hash, userId, hash)) continue;
+      const sentido = t.tipo === 'expense' ? 'sale' : 'entra';
+      let origen: string | null = null;
+      const cv = t?.convertir;
+      if (cv && (cv.tabla === 'expenses' || cv.tabla === 'incomes') && typeof cv.id === 'string') {
+        const fila = db.prepare(`SELECT * FROM ${cv.tabla} WHERE id = ? AND user_id = ?`).get(cv.id, userId) as any;
+        const cerca = fila && Math.abs(Number(fila.amount) - importe) < 0.005 && Math.abs((Date.parse(fila.date) - Date.parse(t.fecha)) / 86400000) <= 3;
+        if (cerca && cv.modo === 'contrapartida' && fila.account_id && fila.account_id !== accountId) {
+          insT.run(nuevoId('tra'), userId, fila.account_id, sentido === 'sale' ? 'entra' : 'sale', importe, fila.date, fila.description, fila.import_hash, JSON.stringify({ tabla: cv.tabla, fila }), Date.now());
+          db.prepare(`DELETE FROM ${cv.tabla} WHERE id = ? AND user_id = ?`).run(cv.id, userId);
+          reclasificados++;
+        } else if (cerca && cv.modo === 'mismo' && (!fila.account_id || fila.account_id === accountId) && !fila.import_hash) {
+          origen = JSON.stringify({ tabla: cv.tabla, fila });
+          db.prepare(`DELETE FROM ${cv.tabla} WHERE id = ? AND user_id = ?`).run(cv.id, userId);
+          reclasificados++;
+        }
+      }
+      insT.run(nuevoId('tra'), userId, accountId, sentido, importe, t.fecha, desc, hash, origen, Date.now());
+      nTraspasos++;
+    }
     let k = 0;
     for (const f of filas) {
       const hash = String(f?.hash || '');
       const importe = r2(Number(f?.importe));
       const desc = String(f?.concepto || '').trim().slice(0, MAX_DESC);
-      if (!/^[0-9a-f]{24}$/.test(hash) || !fechaOk(f?.fecha) || !(importe > 0) || !desc || ya.get(userId, hash, userId, hash)) { saltados++; continue; }
+      if (!/^[0-9a-f]{24}$/.test(hash) || !fechaOk(f?.fecha) || !(importe > 0) || !desc || ya.get(userId, hash, userId, hash) || yaT.get(userId, hash)) { saltados++; continue; }
       const ts = Date.now() + k++;
       if (f.tipo === 'income') {
         insI.run(nuevoId('inc'), userId, importe, f.fecha, INGRESO_CATS.includes(f.categoria) ? f.categoria : 'otros', desc, accountId, hash, ts);
@@ -418,7 +489,7 @@ finanzasRouter.post('/importar/confirmar', async (req: AuthenticatedRequest, res
       }
     }
   })();
-  res.json({ gastos, ingresos, saltados, enlazados });
+  res.json({ gastos, ingresos, saltados, enlazados, traspasos: nTraspasos, reclasificados });
 });
 
 // ---------------------------------------------------------------- Preguntar a la IA local

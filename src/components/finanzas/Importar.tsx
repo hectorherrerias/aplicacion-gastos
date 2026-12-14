@@ -88,16 +88,19 @@ export const Importar: React.FC<{ version: number; onCambio: () => void; irA: (v
 
   // Lo que ya tenías apuntado (con el bot o a mano) y no marcas se enlaza: queda en su cuenta y no vuelve a salir
   const enlaces = (filas || []).filter((f) => !f.incluir && f.estado === 'posible_manual' && f.manualId).map((f) => ({ hash: f.hash, manualId: f.manualId!, tipo: f.tipo }));
+  // Traspasos entre tus cuentas que dejas sin marcar: se guardan aparte (no son gasto ni ingreso)
+  const traspasosSel = (filas || []).filter((f) => !f.incluir && f.estado === 'traspaso');
 
   const confirmar = async () => {
     if (!filas) return;
     const sel = filas.filter((f) => f.incluir);
-    if (!sel.length && !enlaces.length) return;
+    if (!sel.length && !enlaces.length && !traspasosSel.length) return;
     setTrabajando(true);
     try {
-      const r = await finanzasApi.confirmar(accountId, sel, enlaces);
+      const r = await finanzasApi.confirmar(accountId, sel, enlaces, traspasosSel);
       const partes = [`${r.gastos} gastos y ${r.ingresos} ingresos añadidos`];
       if (r.enlazados) partes.push(`${r.enlazados} que ya tenías apuntados, enlazados a la cuenta`);
+      if (r.traspasos) partes.push(`${r.traspasos} traspasos entre tus cuentas apartados${r.reclasificados ? ` (${r.reclasificados} apunte(s) que contaban doble, corregidos)` : ''}`);
       showToast({ title: 'Extracto importado', message: `${partes.join(' · ')}.`, type: 'success' });
       setFilas(null);
       setArchivo('');
@@ -233,7 +236,7 @@ export const Importar: React.FC<{ version: number; onCambio: () => void; irA: (v
             </div>
             <div className="fz-actions">
               <button className="btn-secondary" onClick={() => { setFilas(null); setArchivo(''); }}>Cancelar</button>
-              <button className="btn-primary" disabled={(!cuenta.n && !enlaces.length) || trabajando} onClick={confirmar}><Check size={16} /> {cuenta.n ? `Importar ${cuenta.n}` : 'Guardar'}</button>
+              <button className="btn-primary" disabled={(!cuenta.n && !enlaces.length && !traspasosSel.length) || trabajando} onClick={confirmar}><Check size={16} /> {cuenta.n ? `Importar ${cuenta.n}` : 'Guardar'}</button>
             </div>
           </div>
         </div>
